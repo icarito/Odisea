@@ -221,12 +221,34 @@ func _update_race(dt: float, pilot) -> void:
 		wiring.race.update_ghost_visual(wiring.race.t_run)
 
 func _poll_restart() -> void:
+	# F1: el mapa oficial publica `restart_last_ring` / `restart_total` en el proveedor (con la
+	# misma capa de input que el resto del mapa). Las teclas viejas siguen como respaldo mientras
+	# la escena de F0 no adopte el flanco oficial. El touch RESTART del esquema de carrera
+	# sintetiza `restart_last_ring` (TOUCH-ONCE), así el mismo camino vale para los 3 dispositivos.
+	var provider = _input_provider(slice.pilot)
+	var intent := ""
+	if provider != null and provider.has_method("take_restart_intent"):
+		intent = provider.take_restart_intent()
+	if intent == "total":
+		restart_run()
+		return
+	if intent == "last_ring":
+		restart_from_last_ring()
+		return
 	var held: bool = false
 	for key in RESTART_KEYS:
 		held = held or Input.is_key_pressed(key)
 	if held and not _restart_held:
 		restart_run()
 	_restart_held = held
+
+# F1: pedido de "reiniciar desde el último aro". Sin el sistema de checkpoints (F0) equivale al
+# reinicio de la corrida: el hook queda listo para que el loader de aros lo conecte.
+func restart_from_last_ring() -> void:
+	if has_method("respawn_at_last_ring"):
+		call("respawn_at_last_ring")
+		return
+	restart_run()
 
 # Reinicio instantáneo: ZERO_G + cuenta regresiva + placas restauradas; conserva
 # best_time y fantasma. Sin recargar la escena.

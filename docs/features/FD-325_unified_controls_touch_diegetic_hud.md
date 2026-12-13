@@ -212,3 +212,100 @@ headless 144 fps la descarta por carecer de renderer):
 | ArkRunSlice | 59.8 | 58.0 | 0 | ~62.7 | 0.01 | 1478 |
 
 60 fps sostenidos, sin frames bajo 30 y física despreciable.
+
+## 9. F1 "Astillero orbital" — limpieza del input y esquema táctil de carrera
+
+Rama `ao/f1-input/touch-scheme`, base `origin/main` @ `8dc53538`. Extiende FD-325
+(no lo reemplaza): las acciones oficiales siguen siendo las de §1; esta fase corrige
+conflictos y agrega el esquema táctil de carrera standalone.
+
+### 9.1 Auditoría: acciones duplicadas / conflictivas (antes de F1)
+
+| Acción | Eventos antes | Problema | Fix F1 |
+|--------|---------------|----------|--------|
+| `run` (sprint) | `Shift` (phys 16777237) | **Lo mismo que el propulsor**: mantener Shift aceleraba *y* empujaba. El sprint del slice ya vive en la deflexión del stick. | `Shift` fuera de `run`; `run` queda solo con `L3` (dirección, botón 8) |
+| `thruster_boost` | `Shift`, `Q`, `L2`(btn), `JOY_ANALOG_L2` | Bien, pero compartía `Shift` con `run`; `JOY_ANALOG_L2==6` en el enum no es el eje del gatillo (eje real = 4) | Se conserva `Shift`/`Q`/`L2`/eje 4; documentado que el eje del gatillo es 4/7, no `JOY_ANALOG_L*` |
+| `zero_g_roll_right` / `_left` | `E` / `Q` | **Pisaban cuerda (`E`) y propulsor (`Q`)** en zero-G: inclinarse también enganchaba cuerda | `L` (izq) / `K` (der) |
+| `jump` | `Space`, `JOY_B` (btn 1) | `B` también es "volver" en UI; en carrera `B` suelta cuerda vía vault | `A` (btn 0). `B` queda libre (ver §9.4 Android back) |
+| `hud_mode` | `X`, `Y`(btn 3), **click derecho** | El click derecho abre el radial *y* es cuerda (`rope_grapple`) | Igual que FD-325: en carrera `hud_mode` no se usa; `triggers_reserved_for_gameplay` y el esquema de carrera suprimen los slots. Click derecho queda para cuerda |
+| Reinicio | Teclas crudas en `ArkRunLiveLoop` (`Backspace`/`F5`) | No era una acción: no había reinicio por mando ni touch desde último aro | Acciones `restart_last_ring` (Backspace / **L1**) y `restart_total` (F5 / **R1**), leídas como flanco en el proveedor |
+
+**Hints obsoletos**:
+- §1 decía "Reinicio: Backspace/F5 (vive en `ArkRunLiveLoop`; no se duplica como acción)". F1 lo
+  promueve a acciones oficiales (reinicio desde el último aro y reinicio total) sin romper el
+  respaldo crudo.
+- Comments de `ArkRunThrusterInput` ("tecla configurable `Q`") y `SpinRopeInputV2` ("`RT` + `E`")
+  siguen válidos: ahora ambos leen `thruster_boost`/`rope_grapple` primero.
+- `TouchActionButton` copiaba `normal` a `disabled` pero **no** a `hover_pressed` (el estado real
+  del dedo): el botón se veía cuadrado al tocar. Se corrige copiando `pressed`→`hover_pressed`.
+
+### 9.2 Registro de reinicios fuera del replay (determinismo)
+
+`restart_last_ring` / `restart_total` se leen como **poleo de flanco** en
+`InputProviderV2._poll_restart_island()` y se exponen con `consume_restart_last_ring()` /
+`consume_restart_total()` / `take_restart_intent()`. **Nunca** entran a `InputDataV2` ni al
+stream: son una acción de velocidad cero (teletransporte al aro), no estado que la simulación
+vuelva a leer. `ark_run_vertical_slice.hash` preferido no cambia por diseño. `ArkRunLiveLoop`
+consume ese intento y sigue respetando las teclas crudas como respaldo.
+
+### 9.3 Dispositivo activo y touch (lección X11 / Android back)
+
+- `_classify_active_device()` es puro y testeable: gamepad → teclado/mouse → touch. Un dedo
+  apoyado en un `TouchActionButton` sintetiza `Input.action_press`, indistinguible de teclado por
+  la acción sola; la marca de control táctil (`MobileUIManager.any_touch_control_held()`) decide
+  `"touch"`, salvo mouse real.
+- **Grab de puntero X11**: al apagar la captura (`MOUSE_MODE_CAPTURED`) la secuencia táctil se
+  pierde y quedan releases colgados. `MobileUIManager` ahora llama
+  `InputProviderV2.release_stale_hardware_actions()` al apoyarse el primer dedo (en `_input` **y**
+  en la transición de `_any_touch_control_held()` de `_process`, porque los controles hijos
+  consumen el touch antes que el autoload). Limpia salto/cuerda/propulsor/pausa trabados.
+- **Touch consumido antes de `MobileUIManager`**: el tap-para-saltar del esquema de carrera vive
+  en `ArkRunTouchControls._input` (top-level, antes que el orden de árbol del HUD), consume el
+  evento mientras decide un tap (así no cae como "zona vacía" y no apaga la UI), y **no** consume
+  el arrastre (la cámara sigue por `TouchCameraArea`).
+- **Android back = pausa**: `ui_cancel` (Esc / back Android / botón derecho) sigue siendo pausa/volver.
+  No se realimenta; el esquema de carrera no lo toca.
+
+### 9.4 Esquema táctil de carrera (`race_touch`)
+
+Activación por escena (lo usará `levels/shipyard` y `ark_run`, cuyos archivos son de otro worker):
+
+```gdscript
+MobileUIManager.set_spin_controls_active(true, "race_touch")   # al entrar
+# al salir, reponer el estado que se leyó: is_spin_controls_active() / is_race_touch_layout()
+MobileUIManager.set_spin_controls_active(saved_active, saved_race ? "race_touch" : "default")
+MobileUIManager.update_spin_touch_state({dv_ratio, rope_attached, anchor_in_range, anchor_range_m})
+```
+
+- Zona izquierda: `MoveJoystick` (movimiento). Fondo: arrastre = cámara.
+- **Borde derecho, columna**: `CUERDA` (toggle; `SOLTAR`/`CUERDA n m`) arriba, `PROPULSO`
+  abajo (mantener, anillo Δv). A la izquierda del propulsor: `SALTO`.
+- **Tap** sobre el área de juego = salto (pulso de un frame, gesto, no estado).
+- `RESTART` abajo-centro: pide `restart_last_ring` (touch-once).
+- `AUTONAV` arriba-derecha (franja HUD).
+- El bloque J/Crouch/HUD/Fuego de siempre se oculta en carrera (`ActionButtons.visible = false`).
+- Geometría (1280×720): CUERDA (1176,516) 84², PROPULSO (1176,616) 84², SALTO (1078,616) 84²,
+  RESTART (608,660) 64×40, AUTONAV (1164,150) 96×40. En 800×480: 0.8× (67–68 px).
+
+### 9.5 Validación
+
+- `core_v2/tests/test_fd326_input_map_and_race_touch.gd` (**16/16**): por dispositivo (pad/teclado/
+  touch → misma acción), conflictos Shift/`run` y `E`/roll fijados, reinicios fuera del replay,
+  clasificación touch vs teclado, sweep de releases, botón touch-once, layout race_touch en 2
+  viewports, tap-para-saltar.
+- Regresión en verde: `test_fd325_unified_input`, `test_fd325_touch_controls`,
+  `test_fd325_ark_run_wiring`, `test_fd325_diegetic_navigation`, `test_mobile_ui_clear_tap`,
+  `test_touch_universal`, `test_touch_mouse_emulation`, `test_touch_hitbox_scale`,
+  `test_touch_multitool_controls`, `test_remote_control_touch_multitool`, `test_mobile_web_safety`,
+  `test_mobile_ui_manager_cinematic_visibility`, `test_autopilot_input`, `test_hud_mode` (119/119).
+
+### 9.6 A probar en device (Sebastián)
+
+- **Redmi (Android)**: joystick mueve; arrastre derecho gira cámara sin saltar; tap en el centro
+  salta; CUERDA engancha con un toque y suelta con el segundo o al saltar; PROPULSO mantiene empuje
+  y consume el anillo Δv; botón back de Android abre pausa (no dispara nada); RESTART vuelve al
+  punto de inicio de la corrida (hasta F0 no hay últimos aros).
+- **Anbernic (gamepad)**: `A` salta; `L1` reinicia desde último aro / `R1` reinicio total; `RT`
+  cuerda (mantener), `LT` propulsor (mantener); `L`/`K` inclinan en zero-G sin enganchar cuerda;
+  `Shift` ya **no** empuja (solo acelera desbloqueado; el sprint real es el stick); ninguna tecla
+  queda "pegada" al alternar entre touch y pad.
