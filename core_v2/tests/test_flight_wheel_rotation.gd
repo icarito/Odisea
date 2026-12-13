@@ -143,7 +143,7 @@ func test_art_preserves_visible_gallery_surfaces_and_lever() -> void:
 			assert_bool(node.visible).is_true()
 			surfaces[node.get_meta("wheel_surface")] += 1
 	assert_int(surfaces["floor"]).is_equal(Geom.SEGMENTS)
-	assert_int(surfaces["ceiling"]).is_equal(Geom.SEGMENTS)
+	assert_int(surfaces["ceiling"]).is_equal(Geom.SEGMENTS + 3 * Geom.HATCH_ANGLES.size())
 	assert_int(surfaces["wall"]).is_equal(2 * Geom.SEGMENTS - 3)
 	assert_int(surfaces["mount"]).is_equal(1)
 	assert_int(wheel._anchors.size()).is_equal(4)
@@ -309,3 +309,53 @@ func test_jump_camera_clears_the_ceiling_by_half_a_meter_and_anchors_sit_inside(
 		var r: float = Vector2(anchor.x, anchor.y).length()
 		assert_float(r).is_equal_approx(Geometry.ANCHOR_RADIUS, 0.001)
 		assert_float(r).is_between(Geometry.CEILING_RADIUS, Geometry.FLOOR_RADIUS)
+
+func _spin_up_instantly(wheel) -> void:
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.is_active = true
+	wheel.pilot.get_spin_physics().spin_omega = Wheel.MAX_OMEGA
+
+func test_walk_on_the_ceiling_from_the_axis_side_feet_outward() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	_spin_up_instantly(wheel)
+	var top: float = Geom.CEILING_RADIUS - Geom.SHELL_THICKNESS  # cara del techo que mira al eje
+	pilot.global_transform.origin = Vector3(top - 0.05, 0.0, CZ + 0.5)
+	pilot.velocity = Vector3.ZERO  # corrota con la estacion: la centrifuga lo posa en el techo
+	_fly(pilot, 180)
+	var origin: Vector3 = pilot.global_transform.origin
+	var radial := Vector3(origin.x, origin.y, 0.0).normalized()
+	assert_bool(physics._was_grounded).is_true()
+	assert_bool(pilot.is_on_floor()).is_true()
+	assert_float(Vector2(origin.x, origin.y).length()).is_equal_approx(top, 0.15)
+	# Pies hacia afuera (contra el techo): el "arriba" del cuerpo apunta al eje.
+	assert_float(pilot.global_transform.basis.y.dot(-radial)).is_greater(0.99)
+	# Camina un tramo corto (el borde axial del techo no tiene barandilla: ~3 m hasta caer de la estacion).
+	_fly(pilot, 15, {"move_vec": [0.0, -1.0]})
+	origin = pilot.global_transform.origin
+	assert_float(origin.z).is_less(CZ + 0.5 - 0.3)
+	assert_bool(physics._was_grounded).is_true()
+	assert_float(Vector2(origin.x, origin.y).length()).is_equal_approx(top, 0.15)
+
+func test_drop_through_a_ceiling_hatch_lands_safely_on_the_gallery_floor() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	_spin_up_instantly(wheel)
+	var top: float = Geom.CEILING_RADIUS - Geom.SHELL_THICKNESS
+	for angle in Geom.HATCH_ANGLES:
+		var radial := Vector3(cos(deg2rad(angle)), sin(deg2rad(angle)), 0.0)
+		pilot.global_transform.origin = radial * (top - 0.05) + Vector3(0.0, 0.0, CZ)
+		pilot.velocity = Vector3.ZERO  # corrota con la estacion: la centrifuga lo posa en el techo
+		var tumbled := false
+		for _i in range(600):
+			_fly(pilot, 1)
+			tumbled = tumbled or pilot.is_ragdoll
+		var o: Vector3 = pilot.global_transform.origin
+		assert_bool(tumbled).override_failure_message("la caida de la escotilla no debe dar tumble").is_false()
+		assert_bool(physics._was_grounded).is_true()
+		assert_float(Vector2(o.x, o.y).length()).is_equal_approx(Geom.FLOOR_RADIUS, 0.2)
+		assert_float(o.z).is_between(CZ - Geom.HALF_DEPTH, CZ + Geom.HALF_DEPTH)

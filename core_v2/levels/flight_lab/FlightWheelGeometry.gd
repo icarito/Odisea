@@ -15,6 +15,17 @@ const LEVER_MOUNT := Vector3(0, -(FLOOR_RADIUS - LEVER_HEIGHT), CENTER.z + HALF_
 const ANCHOR_RADIUS := (FLOOR_RADIUS + CEILING_RADIUS) * 0.5
 const ANCHOR_Z_OFFSET := HALF_DEPTH + 0.65
 const SHELL_THICKNESS := 0.28
+# Escotillas en el techo, entre anclajes (angulos en grados desde +X, antihorario). Tamano en
+# (tangencial, axial) y centradas en el segmento; deben caber en un segmento de techo (~2.8 m).
+# El techo es caminable por su cara que mira al eje (la centrifuga empuja hacia el techo).
+const HATCH_ANGLES := [45.0, 135.0, 225.0, 315.0]
+const HATCH_SIZE := Vector2(2.5, 2.5)
+
+static func is_hatch(index: int) -> bool:
+	for angle in HATCH_ANGLES:
+		if int(round(angle / 360.0 * SEGMENTS)) % SEGMENTS == index:
+			return true
+	return false
 
 static func is_front_open(index: int) -> bool:
 	# Tres tramos centrados en el fondo (-Y) de la cara frontal.
@@ -38,7 +49,10 @@ func build() -> Array:
 		var tangent := Vector3(-radial.y, radial.x, 0.0)
 		var basis := Basis(tangent, -radial, Vector3.BACK)
 		_add_shell(basis, radial, FLOOR_RADIUS + SHELL_THICKNESS * 0.5, metal, "floor")
-		_add_shell(basis, radial, CEILING_RADIUS - SHELL_THICKNESS * 0.5, metal, "ceiling")
+		if is_hatch(index):
+			_add_hatch_ceiling(basis, radial, metal, beacon)
+		else:
+			_add_shell(basis, radial, CEILING_RADIUS - SHELL_THICKNESS * 0.5, metal, "ceiling")
 		_add_wall(basis, radial, -HALF_DEPTH, metal)
 		# Tres tramos abiertos hacia el piloto en la parte baja de la cara frontal.
 		if not is_front_open(index):
@@ -58,6 +72,35 @@ func _segment_width(radius: float) -> float:
 func _add_shell(basis: Basis, radial: Vector3, radius: float, material: Material, surface: String) -> void:
 	var size := Vector3(_segment_width(radius), SHELL_THICKNESS, 2.0 * HALF_DEPTH + SHELL_THICKNESS)
 	_add_box(Transform(basis, CENTER + radial * radius), size, material, surface)
+
+# Segmento de techo con un hueco HATCH_SIZE: dos tiras axiales y dos tangenciales.
+func _add_hatch_ceiling(basis: Basis, radial: Vector3, material: Material, beacon: Material) -> void:
+	var radius: float = CEILING_RADIUS - SHELL_THICKNESS * 0.5
+	var tangent: Vector3 = basis.x
+	var seg_w: float = _segment_width(radius)
+	var depth: float = 2.0 * HALF_DEPTH + SHELL_THICKNESS
+	var strip_d: float = (depth - HATCH_SIZE.y) * 0.5
+	var strip_w: float = (seg_w - HATCH_SIZE.x) * 0.5
+	var origin: Vector3 = CENTER + radial * radius
+	for sign_z in [-1.0, 1.0]:
+		var dz: float = sign_z * (HATCH_SIZE.y * 0.5 + strip_d * 0.5)
+		_add_box(Transform(basis, origin + Vector3.BACK * dz), Vector3(seg_w, SHELL_THICKNESS, strip_d), material, "ceiling")
+	for sign_x in [-1.0, 1.0]:
+		var dx: float = sign_x * (HATCH_SIZE.x * 0.5 + strip_w * 0.5)
+		_add_box(Transform(basis, origin + tangent * dx), Vector3(strip_w, SHELL_THICKNESS, HATCH_SIZE.y), material, "ceiling")
+	# Marco luminoso solo visual, en la cara que mira al eje (sin colision).
+	var rim_pos: Vector3 = CENTER + radial * (CEILING_RADIUS - SHELL_THICKNESS - 0.02)
+	var half := HATCH_SIZE * 0.5
+	for edge in [[Vector3(0, 0, half.y), Vector3(HATCH_SIZE.x + 0.3, 0.08, 0.3)], [Vector3(0, 0, -half.y), Vector3(HATCH_SIZE.x + 0.3, 0.08, 0.3)],
+			[tangent * half.x, Vector3(0.3, 0.08, HATCH_SIZE.y)], [-tangent * half.x, Vector3(0.3, 0.08, HATCH_SIZE.y)]]:
+		var mesh := CubeMesh.new()
+		mesh.size = edge[1]
+		var frame := MeshInstance.new()
+		frame.mesh = mesh
+		frame.material_override = beacon
+		frame.set_meta("wheel_hatch", true)
+		frame.transform = Transform(basis, rim_pos + edge[0])
+		add_child(frame)
 
 func _add_wall(basis: Basis, radial: Vector3, depth: float, material: Material) -> void:
 	var radius: float = (FLOOR_RADIUS + CEILING_RADIUS) * 0.5
