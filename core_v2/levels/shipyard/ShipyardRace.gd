@@ -20,6 +20,7 @@ const HudScript = preload("res://core_v2/levels/shipyard/ShipyardHud.gd")
 const RaceScript = preload("res://core_v2/levels/ark_run/ArkRunRaceController.gd")
 const ThrusterScript = preload("res://core_v2/levels/ark_run/ArkRunThrusterInput.gd")
 const RopeInputScript = preload("res://core_v2/player/traversal/SpinRopeInputV2.gd")
+const RopeSwingScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
 const CameraScript = preload("res://core_v2/camera/SpinRealCameraController.gd")
 const GravityModes = preload("res://core_v2/systems/GravityModes.gd")
 const InputDataV2 = preload("res://core_v2/input/InputDataV2.gd")
@@ -33,6 +34,10 @@ const TRACK_SELECT_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
 signal race_recorded(summary)
 
 const FIXED_DT := 1.0 / 60.0
+# Zero-G como el controlador original: WASD empuja SIEMPRE (empuje suave continuo, sin
+# boost ni Δv). Boost (Shift/Q/L2) añade un empuje fuerte que consume el Δv del traje; el
+# Δv se recupera al cruzar cada aro (refuerza el loop de la pista y nunca deja a Elías
+# varado: el empuje base no depende del Δv).
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
 const HUD_INTERVAL := 0.1
 # Radio de la pista: salir de acá es KillZone (respawn). El greybox mide ~410 m.
@@ -75,6 +80,7 @@ var _saved_race_touch := false
 var _hud_accum := 0.0
 var _hazard_states: Dictionary = {}
 var _rope_prev_pressed := false
+var _reel_notch := 0.0
 var _records = null
 var _suit = null
 var _record_submitted := false
@@ -144,14 +150,12 @@ func _build_pilot_modules() -> void:
 	if pilot == null:
 		return
 	pilot.set_spin_real_enabled(true)
-	# Sin rotación ni empuje axial en la pista: `spin_omega = 0` deja sólo vuelo libre
-	# recto y el up de la pista. La gravedad global se aparta para que el pilot no pase
-	# al controlador ZERO_G legacy (SPIN_REAL es opt-in del propio pilot).
-	var physics = pilot.get_spin_physics()
-	if physics != null:
-		physics.spin_omega = 0.0
-		physics.a_axial = 0.0
+	# Feel Zero-G ORIGINAL: la pista corre en modo ZERO_G, así `pilot.step` delega en
+	# `ZeroGravityController.step_zero_g` (mismo mapeo que el ZeroG original: W/S avanza-
+	# retrocede, A/D strafe relativo a cámara, mouse mira, J/K roll, Espacio/Ctrl subir/
+	# bajar). Reusamos ese camino, no lo reimplementamos.
 	_force_gravity_mode()
+	_sync_controller_mode()
 	thruster = ThrusterScript.new()
 	thruster.name = "ArkRunThrusterInput"
 	add_child(thruster)
@@ -195,6 +199,15 @@ func _apply_suit() -> void:
 
 # Escala del empuje externo (viento/barridos) para el traje: `push_received` < 1 resiste.
 # Hook listo para F4; sin peligros de empuje en la pista 1 no se llama todavía.
+# Entrada de vuelo: el movimiento lo resuelve ZeroGravityController.step_zero_g (mapeo del
+# ZeroG original). Acá sólo se anula `interact` (clic derecho = únicamente gancho).
+func _apply_flight_input(_dt: float, input: InputDataV2) -> void:
+	# En ZERO_G el movimiento lo resuelve step_zero_g (WASD strafe + mouse + J/K + Space/
+	# Ctrl). Acá sólo: clic derecho = únicamente gancho (interact anulado durante la carrera).
+	if input != null:
+		input.interact = false
+		input.interact_held = false
+
 func apply_push(accel: Vector3) -> void:
 	if _suit == null or accel.length_squared() <= 0.0:
 		return
@@ -305,7 +318,17 @@ func _force_gravity_mode() -> void:
 	if not _gravity_forced:
 		_prev_gravity_mode = int(world.get_current_gravity_mode())
 		_gravity_forced = true
-	world.set_gravity_mode(GravityModes.Mode.SPIN_REAL)
+	world.set_gravity_mode(GravityModes.Mode.ZERO_G)
+
+# Fuerza al ControllerManager del pilot a sincronizar con la gravedad (ZERO_G) tras el
+# teleport: sin esto el modo se resuelve recién en el próximo tick y el primer input
+# iría por SPIN_REAL (A/D giraría).
+func _sync_controller_mode() -> void:
+	if pilot == null:
+		return
+	var cm = pilot.get_node_or_null("ControllerManager")
+	if cm != null and cm.has_method("sync_to_gravity_world"):
+		cm.sync_to_gravity_world()
 
 func _exit_tree() -> void:
 	var suit_os = get_node_or_null("/root/SuitOS")
@@ -372,11 +395,19 @@ func tick(dt: float) -> void:
 	# 1) Input → cuerda y propulsor escriben solo velocidad; el pilot integra en su paso.
 	var anchors: Array = course.anchors()
 	var aim: Vector3 = _rope_aim_dir()
+	var reel_dir: float = _consume_rope_reel_dir()
+	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
+	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
 	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
-		false, _rope_prev_pressed, Input.is_action_pressed("jump"), rope_input.touch_toggle_mode)
+		false, _rope_prev_pressed, false, rope_input.touch_toggle_mode, reel_dir)
 	_rope_prev_pressed = Input.is_action_pressed("rope_grapple")
-	thruster.apply_input(pilot.get_spin_physics(), dt, input.move_vec, _heading_basis(),
-		pilot.get_sim_up())
+	# Resaltar el perno objetivo mientras no hay cuerda enganchada.
+	if rope_input.is_attached():
+		course.hide_bolt_target()
+	else:
+		course.set_bolt_target(RopeSwingScript.select_best_anchor(
+			pilot.global_transform.origin, aim, anchors, rope_input.max_range, rope_input.cone_deg))
+	_apply_flight_input(dt, input)
 	pilot.step(dt, input)
 	if not racing:
 		racing = true
@@ -405,11 +436,33 @@ func tick(dt: float) -> void:
 	# Fantasma del mejor intento persistido: se reproduce al ritmo del cronómetro vivo.
 	if not race.finished and race.has_ghost_trace():
 		race.update_ghost_visual(race.t_run)
+	if hud.has_method("tick_hints"):
+		hud.tick_hints(dt, input.move_vec.length_squared() > 0.01)
 	_hud_accum += dt
 	if _hud_accum >= HUD_INTERVAL:
 		_hud_accum = 0.0
 		hud.refresh(_hud_data())
 	_poll_restart()
+
+func _input(event: InputEvent) -> void:
+	# Rueda CON cuerda enganchada = reel (y sin zoom): se consume el evento antes de que
+	# PlayerControllerV2._input lo convierta en zoom. Sin cuerda, la rueda queda para zoom.
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	if not rope_input.is_attached():
+		return
+	if InputMap.has_action("rope_reel_in") and event.is_action("rope_reel_in"):
+		_reel_notch -= 1.0
+		get_tree().set_input_as_handled()
+	elif InputMap.has_action("rope_reel_out") and event.is_action("rope_reel_out"):
+		_reel_notch += 1.0
+		get_tree().set_input_as_handled()
+	else:
+		return
+	# Cinturón y tiradores: aunque el evento llegue al pilot, se descarta cualquier zoom
+	# acumulado por estas ruedas mientras la cuerda esté enganchada.
+	if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null:
+		pilot.input_provider.zoom_delta_accum = 0.0
 
 func _physics_process(dt: float) -> void:
 	tick(dt)
@@ -471,21 +524,32 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 		physics._slide_active = false
 		physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
+	_sync_controller_mode()
 
 # Apunta la cámara 3ra persona hacia la marcha. El CameraRig lo gobierna PlayerControllerV2
 # desde su `yaw`/`pitch` (prefijo identidad en SPIN_REAL), así que se escribe el yaw del
 # controlador, no el transform del rig (que se reconstruye cada tick).
+# Orienta la vista hacia la marcha tras un teleport. En ZERO_G la cámara la gobierna el
+# ZeroGravityController (forward = _last_rolled_basis.z = Basis(UP,yaw)*... .z), así que se
+# fija su `yaw` y `_last_rolled_basis` (no el nodo CameraRig/Yaw, que step_zero_g reconstruye).
 func _face_camera(forward: Vector3) -> void:
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	if flat.length_squared() < 1e-6:
 		return
-	# Con el prefijo identidad, la mirada es Rotation(Y, yaw) * (0,0,-1) = (-sin, 0, -cos).
-	var yaw_value: float = atan2(-flat.x, -flat.z)
+	# forward deseado = (sin(yaw), 0, cos(yaw)) => yaw = atan2(x, z).
+	var yaw_value: float = atan2(flat.x, flat.z)
 	if "yaw" in pilot:
 		pilot.yaw = yaw_value
-	var yaw_node = pilot.get_node_or_null("CameraRig/Yaw")
-	if yaw_node is Spatial:
-		(yaw_node as Spatial).rotation.y = yaw_value
+	var cm = pilot.get_node_or_null("ControllerManager")
+	var zgc = cm.zero_gravity_controller if cm != null and "zero_gravity_controller" in cm else null
+	if zgc != null and "yaw" in zgc:
+		zgc.yaw = yaw_value
+		zgc.pitch = 0.0
+		zgc.roll_angle = 0.0
+		zgc._last_rolled_basis = Basis(Vector3.UP, yaw_value)
+		zgc._last_sync_yaw = yaw_value
+		zgc._last_sync_pitch = 0.0
+		zgc._last_sync_roll = 0.0
 
 # --- Input (solo intents; jamás velocidad ni transform) ---
 
@@ -501,6 +565,16 @@ func _read_input():
 	input.jump = Input.is_action_pressed("jump")
 	input.sprint = Input.is_action_pressed("run")
 	return input
+
+# Dirección de recogida de cuerda: rueda arriba (rope_reel_in) recoge, abajo
+# (rope_reel_out) alarga. +1 = alargar, -1 = recoger, 0 = nada.
+# Recogida/alarga de cuerda por rueda. En Godot 3 la rueda llega como press+release en el
+# mismo flush, así que `Input.is_action_pressed` es false en el tick: se acumulan los
+# "notches" desde eventos (`_input`) y se consumen aquí. -1 = recoger, +1 = alargar, 0 = nada.
+func _consume_rope_reel_dir() -> float:
+	var out: float = _reel_notch
+	_reel_notch = 0.0
+	return clamp(out, -3.0, 3.0)
 
 # Rayo CENTRAL de la cámara (1:1 con el crosshair), como en Ark Run: el anclaje elegido
 # es el que señala la mirilla. Sin cámara, el forward del pilot.

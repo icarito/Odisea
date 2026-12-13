@@ -111,3 +111,35 @@ R = "fire" si phase >= 1 - fire_fraction  (si no, "vent")
 - Golden hash: `ShipyardDeterminismScenario.run()` (aros → respawn → peligro) hasheado en
   `core_v2/tests/shipyard_track_01.hash`; dos instancias frescas deben coincidir y coincidir
   con el archivo.
+
+## 6. Vuelo Zero-G y cuerda (feel original, FD-326)
+
+La pista del Astillero corre en **modo ZERO_G** y reutiliza `ZeroGravityController.step_zero_g`
+(el camino de input del ZeroG original), **no** la lógica de suelo de `SPIN_REAL` (donde A/D
+giraba el yaw por *tank-yaw* + auto-align).
+
+### Tabla tecla→efecto (original y pista = iguales)
+| Entrada | ZeroG original (`step_zero_g`) | Pista del Astillero |
+|---|---|---|
+| `W` / `S` (`move_vec.y`) | Avanzar / retroceder (rel. a cámara) | **igual** |
+| `A` / `D` (`move_vec.x`) | **Strafe** lateral rel. a cámara (NO gira) | **igual** |
+| Mouse | Yaw/pitch (mirar/orientar) | **igual** |
+| `J` / `K` (`roll_left/right`) | Roll (y J+K = freno) | **igual** |
+| `Espacio` (`jump`) | **Subir** (+up) | **igual** (no suelta cuerda) |
+| `Ctrl` (`crouch`) | **Bajar** (−up) | **igual** |
+| `sprint` | ×2 velocidad (`sprint_multiplier`) | **igual** |
+
+### Dinámica
+- `inertia_factor = 1.0` (Newtoniano): la velocidad se conserva; la cuerda y el propulsor
+  escriben velocidad y `step_zero_g` la integra con `move_and_slide`.
+- La pista sincroniza el `ControllerManager` tras cada teleport (`_sync_controller_mode`)
+  para que el primer input ya vaya por ZERO_G (no SPIN_REAL).
+
+### Cuerda
+- **Gancho**: hold `E` / clic derecho / RT (anclaje por crosshair); soltar suelta.
+- **Reel**: rueda arriba `rope_reel_in` (recoge, acorta + tira al anclaje, respeta
+  `rope_reel_speed`); rueda abajo `rope_reel_out` (alarga hasta `max_len`). En mando, el reel
+  va en el pase táctil (LB/RB son restart en #440).
+- **Clic derecho = sólo gancho**: `interact` se anula en vuelo.
+- **Resaltado** del perno objetivo (anillo tenue) antes de enganchar.
+- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · J/K · Space/Ctrl · E); se ocultan al primer movimiento o ~6 s.
