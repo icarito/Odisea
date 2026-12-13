@@ -106,6 +106,21 @@ static func step_free_flight_axial(
 ) -> Dictionary:
 	return step_free_flight(p, v, omega, dt, a_axial_vec(a_axial) + extra_accel)
 
+# Para una rampa lineal de omega, el ángulo del tick corresponde a su
+# promedio. Cambiar las velocidades de los extremos incorpora el término de
+# Euler en vuelo sin aplicar una segunda fuerza centrífuga.
+static func step_free_flight_ramp(
+	p: Vector3, v: Vector3, omega_start: float, omega_end: float, dt: float,
+	a_axial: float = 0.0, extra_accel: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	if dt <= 0.0:
+		return {"position": p, "velocity": v}
+	var midpoint: float = 0.5 * (omega_start + omega_end)
+	var correction: Vector3 = Vector3.BACK * (omega_start - midpoint)
+	var state: Dictionary = step_free_flight_axial(p, v + correction.cross(p), midpoint, dt, a_axial, extra_accel)
+	state["velocity"] += correction.cross(state["position"])
+	return state
+
 # Integral de Jacobi del marco rotante: 0.5|v|^2 - 0.5*omega^2*|r_perp|^2.
 static func jacobi(p: Vector3, v: Vector3, omega: float) -> float:
 	return 0.5 * v.length_squared() - 0.5 * (omega * omega) * r_perp(p).length_squared()

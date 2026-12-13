@@ -1,0 +1,114 @@
+extends GdUnitTestSuite
+
+const WheelScene = preload("res://core_v2/levels/flight_lab/FlightWheel.tscn")
+const Wheel = preload("res://core_v2/levels/flight_lab/FlightWheel.gd")
+const Frame = preload("res://core_v2/systems/SpinFrame.gd")
+const InputData = preload("res://core_v2/input/InputDataV2.gd")
+const DT := 1.0 / 60.0
+const TOL := Vector3(0.0005, 0.0005, 0.0005)
+
+func _wheel():
+	var wheel = auto_free(WheelScene.instance())
+	add_child(wheel)
+	wheel.pilot.set_physics_process(false)
+	return wheel
+
+func _fly(pilot, ticks: int, data: Dictionary = {}) -> void:
+	var input := InputData.new()
+	input.from_dict(data)
+	for _i in range(ticks):
+		pilot.step(DT, input)
+
+func test_lever_starts_and_stops_ramp_with_replay_and_conserved_inertial_velocity() -> void:
+	var mode_before: int = GravityWorld.get_current_gravity_mode()
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	assert_int(GravityWorld.get_current_gravity_mode()).is_equal(mode_before)
+	var pilot = wheel.pilot
+	var lever = wheel.rotation_lever
+	var physics = pilot.get_spin_physics()
+	pilot.global_transform.origin = Vector3(4.0, 0.0, -20.0)
+	var inertial_velocity := Vector3(0.2, 0.1, -0.1)
+	pilot.velocity = inertial_velocity
+	_fly(pilot, 10)
+	assert_float(wheel.angular_velocity).is_equal(0.0)
+	assert_float(physics.centrifugal_strength(pilot.global_transform.origin)).is_equal(0.0)
+	assert_vector3(pilot.velocity).is_equal_approx(inertial_velocity, TOL)
+
+	lever.interact()
+	_fly(pilot, 360)
+	assert_float(wheel.angular_velocity).is_equal_approx(Wheel.MAX_OMEGA * 0.5, 0.00001)
+	assert_float(wheel.spin_angle).is_greater(0.1)
+	var before_pilot: Dictionary = parse_json(JSON.print(pilot.get_full_snapshot()))
+	var before_wheel: Dictionary = parse_json(JSON.print(wheel.get_snapshot()))
+	var before_lever: Dictionary = parse_json(JSON.print(lever.get_snapshot()))
+	_fly(pilot, 360)
+	assert_float(wheel.angular_velocity).is_equal_approx(Wheel.MAX_OMEGA, 0.00001)
+	assert_float(physics.centrifugal_strength(Vector3(12, 0, -30))).is_equal_approx(8.422, 0.001)
+	var position: Vector3 = pilot.global_transform.origin
+	var velocity: Vector3 = pilot.velocity
+	var inertial: Vector3 = Frame.to_inertial_position(
+		velocity + Vector3.BACK.cross(position) * wheel.angular_velocity, 1.0, wheel.spin_angle)
+	assert_vector3(inertial).is_equal_approx(inertial_velocity, TOL)
+	pilot.restore_snapshot(before_pilot)
+	wheel.restore_snapshot(before_wheel)
+	lever.restore_snapshot(before_lever)
+	_fly(pilot, 360, InputData.new().to_dict())
+	assert_vector3(pilot.global_transform.origin).is_equal_approx(position, TOL)
+	assert_vector3(pilot.velocity).is_equal_approx(velocity, TOL)
+
+	lever.interact()
+	_fly(pilot, 360)
+	assert_float(wheel.angular_velocity).is_equal_approx(Wheel.MAX_OMEGA * 0.5, 0.00001)
+	_fly(pilot, 361)
+	assert_float(wheel.angular_velocity).is_equal(0.0)
+	assert_float(physics.centrifugal_strength(Vector3(12, 0, -30))).is_equal(0.0)
+
+func test_gallery_access_interaction_walk_and_jump() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	# Approach the lever from the open +Z side while gravity is zero.
+	pilot.global_transform.origin = Vector3(0, -10.8, -25.9)
+	yield(get_tree(), "physics_frame")
+	_fly(pilot, 2)
+	yield(get_tree(), "physics_frame")
+	_fly(pilot, 1, {"interact": true})
+	assert_bool(wheel.rotation_lever.is_active).override_failure_message("la palanca responde desde el frente en reposo").is_true()
+
+	# At speed, settle on the outer shell inside the gallery and walk along Z.
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	var start := Vector3(0, -11.98, -28.5)
+	pilot.global_transform.origin = start
+	pilot.velocity = Vector3.ZERO
+	yield(get_tree(), "physics_frame")
+	_fly(pilot, 16, {"move_vec": [0, -1]})
+	assert_bool(physics._was_grounded).override_failure_message("el aro exterior sostiene al Pilot en régimen").is_true()
+	assert_float(pilot.global_transform.origin.z).is_less(start.z - 0.3)
+	var view: Basis = wheel._camera.global_transform.basis
+	_fly(pilot, 1, {"jump": true})
+	assert_bool(physics._was_grounded).is_false()
+	assert_float(pilot.velocity.dot(Vector3.UP)).is_greater(1.0)
+	assert_float(wheel._camera.global_transform.basis.z.dot(view.z)).is_greater(0.999)
+
+func test_anchor_and_rope_length_stay_with_the_wheel_through_spin_and_restore() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	_fly(wheel.pilot, 1, {"rope_grapple": true})
+	var rope = wheel._rope.get_rope()
+	assert_bool(rope.is_attached()).is_true()
+	var anchor: Vector3 = rope.get_anchor()
+	var length: float = rope.get_rope_length()
+	wheel.rotation_lever.interact()
+	_fly(wheel.pilot, 120, {"rope_grapple": true})
+	assert_float(wheel.spin_angle).is_greater(0.1)
+	assert_vector3(rope.get_anchor()).is_equal(anchor)
+	assert_float(rope.get_rope_length()).is_equal(length)
+	var snapshot: Dictionary = parse_json(JSON.print(wheel.get_snapshot()))
+	_fly(wheel.pilot, 1)
+	assert_bool(rope.is_attached()).is_false()
+	wheel.restore_snapshot(snapshot)
+	assert_bool(rope.is_attached()).is_true()
+	assert_vector3(rope.get_anchor()).is_equal_approx(anchor, TOL)
+	assert_float(rope.get_rope_length()).is_equal_approx(length, 0.00001)

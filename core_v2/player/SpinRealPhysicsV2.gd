@@ -23,6 +23,9 @@ export(float) var spin_thruster_dv_max := 18.0
 export(float) var spin_thruster_rate_scale := 1.0
 export(float) var spin_snap := 0.25
 var flight_controls_enabled := false
+# Optional driver for experiments with a mechanical spin-up/down.
+var spin_frame_driver: Node = null
+var _previous_spin_omega := 0.0
 var airborne_camera_extension := 0.0
 var spin_thruster_dv_remaining := 0.0
 var _up: Vector3 = Vector3.UP
@@ -35,6 +38,11 @@ var _air_landed := false
 func _init() -> void:
 	if spin_omega <= 0.0: spin_omega = SpinFrameScript.omega_for()
 	spin_thruster_dv_remaining = spin_thruster_dv_max
+func advance_spin_frame(dt: float, input) -> void:
+	_previous_spin_omega = spin_omega
+	if is_instance_valid(spin_frame_driver):
+		spin_omega = spin_frame_driver.advance_spin_frame(dt, input)
+
 func update_up(position: Vector3) -> Vector3:
 	# SpinFrame conserva el último _up si |r_perp| < r_eps (zona del eje).
 	_up = SpinFrameScript.up(position, _up)
@@ -102,6 +110,9 @@ func ground_acceleration(position: Vector3, velocity: Vector3) -> Vector3:
 	return SpinFrameScript.a_centrif(position, spin_omega) \
 		+ SpinFrameScript.a_coriolis(velocity, spin_omega) * coriolis_ground_factor
 func air_step(position: Vector3, velocity: Vector3, dt: float, extra_accel: Vector3 = Vector3.ZERO) -> Dictionary:
+	if is_instance_valid(spin_frame_driver):
+		return SpinFrameScript.step_free_flight_ramp(
+			position, velocity, _previous_spin_omega, spin_omega, dt, a_axial, extra_accel)
 	return SpinFrameScript.step_free_flight_axial(position, velocity, spin_omega, dt, a_axial, extra_accel)
 func classify_landing(impact_speed: float) -> int:
 	var speed: float = abs(impact_speed)
@@ -254,6 +265,9 @@ func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: 
 func _step_grounded(controller, dt: float, incoming_velocity: Vector3, external: Vector3, thruster: Vector3, up: Vector3) -> void:
 	controller.velocity += ground_acceleration(controller.global_transform.origin, controller.velocity) * dt
 	controller.velocity += external * dt + thruster
+	if is_instance_valid(spin_frame_driver):
+		var delta_omega: Vector3 = Vector3.BACK * (spin_omega - _previous_spin_omega)
+		controller.velocity -= delta_omega.cross(controller.global_transform.origin)
 	if _slide_active:
 		controller.velocity = slide_velocity(controller.velocity, up, dt)
 		if controller.velocity.length() < 0.2:
@@ -274,8 +288,7 @@ func _step_grounded(controller, dt: float, incoming_velocity: Vector3, external:
 		controller._update_platform_tracking(dt)
 func _step_airborne(controller, dt: float, external: Vector3, thruster: Vector3, up: Vector3) -> void:
 	var position: Vector3 = controller.global_transform.origin
-	var state: Dictionary = SpinFrameScript.step_free_flight_axial(
-		position, controller.velocity + thruster, spin_omega, dt, a_axial, external)
+	var state: Dictionary = air_step(position, controller.velocity + thruster, dt, external)
 	var target_vel: Vector3 = state["velocity"]
 	var delta: Vector3 = state["position"] - position
 	var impact_speed: float = max(0.0, -controller.velocity.dot(up))

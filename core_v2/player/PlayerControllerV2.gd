@@ -82,6 +82,7 @@ func _step_spin_real(dt: float, input: InputDataV2) -> void:
 		spin_real_physics = SpinRealPhysicsV2.new()
 		spin_real_physics.name = "SpinRealPhysics"
 		add_child(spin_real_physics)
+	spin_real_physics.advance_spin_frame(dt, input)
 	spin_real_physics._up = _up
 	_up = spin_real_physics.update_up(global_transform.origin)
 	var flight_view: bool = spin_real_physics.flight_controls_enabled and camera_rig != null
