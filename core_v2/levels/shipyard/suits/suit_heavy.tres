@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=2 format=2]
+
+[ext_resource path="res://core_v2/levels/shipyard/ShipyardSuit.gd" type="Script" id=1]
+
+[resource]
+script = ExtResource( 1 )
+id = "heavy"
+display_name = "Pesado"
+description = "Resiste el viento y los barridos, pero su propulsor acelera lento."
+rope_max_len = 78.0
+rope_reel_speed = 30.0
+rope_reel_accel = 44.0
+thruster_dv_max = 20.0
+air_control = 0.78
+push_received = 0.62
+mass = 1.35
+unlock_medal = "silver"

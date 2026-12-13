@@ -24,6 +24,10 @@ export(bool) var touch_toggle_mode := false
 export(float) var rt_threshold := 0.25
 export(float) var max_range := 180.0
 export(float) var cone_deg := 24.0
+# FD-326 F2 — perillas de traje: la velocidad/accel del reel se ajustan por traje (el
+# Ingeniero rebobina rápido; los demás usan las constantes de SpinRopeSwingV2). 0 = default.
+export(float) var reel_speed := 0.0
+export(float) var reel_accel := 0.0
 
 var _pilot: Node = null
 var _anchors: Array = []
@@ -118,8 +122,8 @@ func step(
 		# SOLO velocidad: `move_and_slide` integra y respeta colisiones (nunca se
 		# reubica `global_transform.origin`, que atravesaba domos y pisos).
 		if reel_pressed:
-			var reeling: Dictionary = RopeScript.reel_velocity(
-				position, _velocity_of(pilot), rope.get_anchor(), rope.get_rope_length(), dt)
+			var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
+				rope.get_anchor(), rope.get_rope_length(), dt)
 			rope.set_rope_length(float(reeling["length"]))
 			_write_velocity(pilot, reeling["velocity"])
 			result["reeling"] = true
@@ -196,6 +200,15 @@ func _ensure_rope():
 		_rope.name = "RopeSwing"
 		add_child(_rope)
 	return _rope
+
+# Reel con perillas de traje: si `reel_speed`/`reel_accel` > 0 se usan; si no, el default
+# de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0).
+func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float) -> Dictionary:
+	if reel_speed > 0.0 or reel_accel > 0.0:
+		var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
+		var accel: float = reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL
+		return RopeScript.reel_velocity(pos, vel, anchor, length, dt, speed, accel)
+	return RopeScript.reel_velocity(pos, vel, anchor, length, dt)
 
 func _resolve_aim() -> Vector3:
 	if _aim_override.length_squared() > EPSILON:

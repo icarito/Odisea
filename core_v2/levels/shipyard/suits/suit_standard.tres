@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=2 format=2]
+
+[ext_resource path="res://core_v2/levels/shipyard/ShipyardSuit.gd" type="Script" id=1]
+
+[resource]
+script = ExtResource( 1 )
+id = "standard"
+display_name = "Estándar"
+description = "Equilibrado. La referencia de todos los trajes."
+rope_max_len = 70.0
+rope_reel_speed = 36.0
+rope_reel_accel = 55.0
+thruster_dv_max = 18.0
+air_control = 1.0
+push_received = 1.0
+mass = 1.0
+unlock_medal = "none"

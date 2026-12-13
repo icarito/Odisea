@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=2 format=2]
+
+[ext_resource path="res://core_v2/levels/shipyard/ShipyardSuit.gd" type="Script" id=1]
+
+[resource]
+script = ExtResource( 1 )
+id = "engineer"
+display_name = "Ingeniero"
+description = "Cuerda larga con rebobinado veloz y propulsor débil."
+rope_max_len = 96.0
+rope_reel_speed = 52.0
+rope_reel_accel = 78.0
+thruster_dv_max = 13.5
+air_control = 0.92
+push_received = 0.95
+mass = 1.05
+unlock_medal = "silver"
