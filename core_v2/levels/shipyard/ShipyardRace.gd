@@ -24,6 +24,7 @@ const CameraScript = preload("res://core_v2/camera/SpinRealCameraController.gd")
 const GravityModes = preload("res://core_v2/systems/GravityModes.gd")
 const InputDataV2 = preload("res://core_v2/input/InputDataV2.gd")
 const DeterminismScenarioScript = preload("res://core_v2/levels/shipyard/ShipyardDeterminismScenario.gd")
+const ArtScript = preload("res://core_v2/levels/shipyard/ShipyardArt.gd")
 
 const FIXED_DT := 1.0 / 60.0
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
@@ -47,6 +48,7 @@ var rope_input = null
 var thruster = null
 var camera = null
 var hud = null
+var art = null
 var _tick := 0
 var _cooldown := 0.0
 var _prev_gravity_mode := -1
@@ -85,21 +87,16 @@ func _build_world() -> void:
 	greybox.name = "Greybox"
 	add_child(greybox)
 	greybox.build(track)
-	# Iluminación de greybox (F3 trae sol + focos horneados): una luz sobre la pista para
-	# que el andamio y los pernos se lean en el vacío.
-	var lamp := OmniLight.new()
-	lamp.name = "GreyboxLamp"
-	lamp.light_energy = 4.0
-	lamp.omni_range = 420.0
-	lamp.omni_attenuation = 0.4
-	lamp.shadow_enabled = false
-	# Sobre la ruta, del lado de donde miran las capturas (sur) para iluminar la cara
-	# cercana del andamio en vez de dejarlo a contraluz.
-	lamp.transform.origin = Vector3(0, 40, 40)
-	add_child(lamp)
+	# FD-326 F3: el arte (kit industrial horneado + pernos de kit + cielo) reemplaza la
+	# luz de greybox. Sin luces dinámicas extra: sol direccional de la escena + emisión
+	# horneada de focos/paneles. El greybox de colisión y los `shipyard_bolt` no cambian.
+	art = ArtScript.new()
+	art.name = "ShipyardArt"
+	add_child(art)
+	art.build(track)
 	var env := get_node_or_null("WorldEnvironment")
 	if env != null and env.environment != null:
-		env.environment.ambient_light_energy = 1.6
+		env.environment.ambient_light_energy = 0.9
 	course = CourseScript.new()
 	course.name = "RingCourse"
 	add_child(course)
@@ -242,8 +239,10 @@ func tick(dt: float) -> void:
 	_hazard_states = race.poll_hazards(track["hazards"], t_sim)
 	if not race.finished and _cooldown <= 0.0 and _inside_lethal_or_void(pos):
 		_respawn()
-	# 4) Presentación: aros, línea al siguiente, peligro, cámara y HUD.
+	# 4) Presentación: aros, línea al siguiente, peligro, chispas, cámara y HUD.
 	course.refresh(ring_index, t_sim, track["hazards"])
+	if art != null:
+		art.refresh(t_sim)
 	var next = race.next_ring()
 	if next != null:
 		course.update_next(next["position"], pos)
