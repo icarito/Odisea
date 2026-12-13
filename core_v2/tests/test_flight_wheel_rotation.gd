@@ -77,8 +77,21 @@ func test_gallery_access_interaction_walk_and_jump() -> void:
 	_fly(pilot, 1, {"interact": true})
 	assert_bool(wheel.rotation_lever.is_active).override_failure_message("la palanca responde desde el frente en reposo").is_true()
 
+	# Follow the passage beside the lever mount from the front into the gallery.
+	wheel.rotation_lever.interact()
+	pilot.global_transform.origin = Vector3(1.5, -10.9, -25.5)
+	pilot.velocity = Vector3.ZERO
+	var rig: Spatial = pilot.camera_rig
+	var camera_offset: Basis = rig.global_transform.basis.inverse() * wheel._camera.global_transform.basis
+	rig.global_transform.basis = camera_offset.inverse()
+	yield(get_tree(), "physics_frame")
+	_fly(pilot, 75, {"move_vec": [0, -1]})
+	assert_float(wheel.angular_velocity).is_equal(0.0)
+	assert_float(pilot.global_transform.origin.z).is_less(-28.0)
+
 	# At speed, settle on the outer shell inside the gallery and walk along Z.
 	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.interact()
 	var start := Vector3(0, -11.98, -28.5)
 	pilot.global_transform.origin = start
 	pilot.velocity = Vector3.ZERO
