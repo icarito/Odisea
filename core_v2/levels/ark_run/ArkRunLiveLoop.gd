@@ -2,7 +2,7 @@ extends Node
 
 # FD-324 F7 — loop jugable real del Ark-Run.
 # Arranca en ZERO_G (r=4, z=0, +Z), detona solo a los 3 s y desde ahí tickea
-# handrails, propulsores (LT/F), cuerda (RT/E), ascensores, encendido y
+# handrails, propulsores (B/Shift), cuerda (RT gancho / LT reel / E), ascensores, encendido y
 # conversión; aplica cámara (un solo escritor), carrera/fantasma, sombra, LOD y
 # HUD. Reinicio en Backspace/F5. Sin randf()/randomize().
 

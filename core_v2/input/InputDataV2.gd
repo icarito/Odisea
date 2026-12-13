@@ -21,7 +21,7 @@ var tool_fire_secondary := false
 var cargol_ability := false
 var mouse_delta := Vector2()
 var zoom_delta := 0.0
-# FD-326: recogida/alarga de cuerda por rueda (-N recoger, +N alargar). Grabado en
+# FD-326: recogida/alarga de cuerda por rueda/LT (-N recoger, +N alargar). Grabado en
 # InputDataV2 para que el replay/ghost reproduzca el reel (afecta longitud de cuerda).
 var reel_dir := 0.0
 # FD-326: enganche de cuerda (hold) y flanco, grabados para que el replay con cuerda no

@@ -96,10 +96,14 @@ func test_every_device_reaches_rope_grapple() -> void:
 	assert_bool(_has_event("rope_grapple", _mouse(BUTTON_RIGHT))).is_true()
 
 func test_every_device_reaches_thruster_boost() -> void:
-	assert_bool(_has_event("thruster_boost", _joy_axis(4, 1.0))).is_true()
-	assert_bool(_has_event("thruster_boost", _joy_button(JOY_L2))).is_true()
+	# FD-325 B: el propulsor migró de LT a B (btn 1) — LT pasó a reel de cuerda. Teclado
+	# sigue en Shift/Q.
+	assert_bool(_has_event("thruster_boost", _joy_button(1))).is_true()
 	assert_bool(_has_event("thruster_boost", _key(KEY_SHIFT))).is_true()
 	assert_bool(_has_event("thruster_boost", _key(KEY_Q))).is_true()
+	# LT ya NO es propulsor (es reel): eje 4 y botón L2 fuera de thruster_boost.
+	assert_bool(_has_event("thruster_boost", _joy_axis(4, 1.0))).is_false()
+	assert_bool(_has_event("thruster_boost", _joy_button(JOY_L2))).is_false()
 
 func test_shared_shift_no_longer_double_maps_run() -> void:
 	# Antes de F1 Shift disparaba `run` Y `thruster_boost`: el mismo botón hacía dos cosas.

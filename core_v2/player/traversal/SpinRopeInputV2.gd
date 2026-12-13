@@ -122,18 +122,21 @@ func step(
 		# SOLO velocidad: `move_and_slide` integra y respeta colisiones (nunca se
 		# reubica `global_transform.origin`, que atravesaba domos y pisos).
 		if reel_pressed or abs(reel_dir) > EPSILON:
+			# FD-325 B: proporcional al gatillo. `reel_pressed` (rueda/botón) recoge a tope;
+			# `reel_dir` analógico (LT 0..1) escala la velocidad por |reel_dir| acotado a 1.
+			var reel_scale: float = 1.0 if reel_pressed else clamp(abs(reel_dir), 0.05, 1.0)
 			if reel_dir > 0.0:
 				# Alargar: sólo sube la longitud (respeta reel_speed del traje), sin cambiar
 				# la velocidad. Acotado a max_len.
 				var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
-				var extended: float = rope.get_rope_length() + speed * dt
+				var extended: float = rope.get_rope_length() + speed * reel_scale * dt
 				rope.set_rope_length(min(extended, float(rope.max_len)))
 				result["reeling"] = true
 				result["length"] = rope.get_rope_length()
 			else:
 				# Recoger: reel_velocity acorta y tira hacia el anclaje (sólo velocidad).
 				var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
-					rope.get_anchor(), rope.get_rope_length(), dt)
+					rope.get_anchor(), rope.get_rope_length(), dt, reel_scale)
 				rope.set_rope_length(float(reeling["length"]))
 				_write_velocity(pilot, reeling["velocity"])
 				result["reeling"] = true
@@ -212,13 +215,16 @@ func _ensure_rope():
 	return _rope
 
 # Reel con perillas de traje: si `reel_speed`/`reel_accel` > 0 se usan; si no, el default
-# de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0).
-func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float) -> Dictionary:
+# de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0). `scale` (0..1) hace el reel
+# proporcional al gatillo analógico (LT): multiplica velocidad y aceleración de recogida.
+func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float, scale: float = 1.0) -> Dictionary:
+	var k: float = clamp(scale, 0.05, 1.0)
 	if reel_speed > 0.0 or reel_accel > 0.0:
-		var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
-		var accel: float = reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL
+		var speed: float = (reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED) * k
+		var accel: float = (reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL) * k
 		return RopeScript.reel_velocity(pos, vel, anchor, length, dt, speed, accel)
-	return RopeScript.reel_velocity(pos, vel, anchor, length, dt)
+	return RopeScript.reel_velocity(pos, vel, anchor, length, dt,
+		RopeScript.REEL_SPEED * k, RopeScript.REEL_ACCEL * k)
 
 func _resolve_aim() -> Vector3:
 	if _aim_override.length_squared() > EPSILON:
