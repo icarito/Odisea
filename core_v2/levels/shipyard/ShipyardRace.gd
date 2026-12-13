@@ -34,10 +34,6 @@ const TRACK_SELECT_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
 signal race_recorded(summary)
 
 const FIXED_DT := 1.0 / 60.0
-# Zero-G como el controlador original: WASD empuja SIEMPRE (empuje suave continuo, sin
-# boost ni Δv). Boost (Shift/Q/L2) añade un empuje fuerte que consume el Δv del traje; el
-# Δv se recupera al cruzar cada aro (refuerza el loop de la pista y nunca deja a Elías
-# varado: el empuje base no depende del Δv).
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
 const HUD_INTERVAL := 0.1
 # Radio de la pista: salir de acá es KillZone (respawn). El greybox mide ~410 m.
@@ -201,8 +197,7 @@ func _apply_suit() -> void:
 # Entrada de vuelo: el movimiento lo resuelve ZeroGravityController.step_zero_g (mapeo del
 # ZeroG original). Acá sólo se anula `interact` (clic derecho = únicamente gancho).
 func _apply_flight_input(_dt: float, input: InputDataV2) -> void:
-	# En ZERO_G el movimiento lo resuelve step_zero_g (WASD strafe + mouse + J/K + Space/
-	# Ctrl). Acá sólo: clic derecho = únicamente gancho (interact anulado durante la carrera).
+	# En ZERO_G el movimiento lo resuelve step_zero_g (WASD, mouse, Q/E y Espacio/C). Acá sólo: clic derecho = únicamente gancho (interact anulado durante la carrera).
 	if input != null:
 		input.interact = false
 		input.interact_held = false
@@ -396,7 +391,7 @@ func tick(dt: float) -> void:
 	var aim: Vector3 = _rope_aim_dir()
 	var reel_dir: float = clamp(float(input.reel_dir), -3.0, 3.0)
 	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
-	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
+	# soltar el gancho (G/clic derecho/RT) ya la suelta. jump_pressed = false.
 	# Gancho grabado (InputDataV2.rope_grapple): un replay con cuerda lo reproduce en vez de
 	# leer Input en vivo, así no diverge.
 	var grappled: bool = bool(input.rope_grapple)
@@ -521,7 +516,6 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 	fwd = fwd.normalized()
 	var right: Vector3 = fwd.cross(up).normalized()
 	pilot.global_transform = Transform(Basis(right, up, -fwd), pos)
-	_face_camera(fwd)
 	pilot.velocity = Vector3.ZERO
 	pilot.set_sim_up(up)
 	if "movement_logic" in pilot and is_instance_valid(pilot.movement_logic):
@@ -536,31 +530,21 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 		physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
 	_sync_controller_mode()
+	_face_camera()
 
-# Apunta la cámara 3ra persona hacia la marcha. El CameraRig lo gobierna PlayerControllerV2
-# desde su `yaw`/`pitch` (prefijo identidad en SPIN_REAL), así que se escribe el yaw del
-# controlador, no el transform del rig (que se reconstruye cada tick).
-# Orienta la vista hacia la marcha tras un teleport. En ZERO_G la cámara la gobierna el
-# ZeroGravityController (forward = _last_rolled_basis.z = Basis(UP,yaw)*... .z), así que se
-# fija su `yaw` y `_last_rolled_basis` (no el nodo CameraRig/Yaw, que step_zero_g reconstruye).
-func _face_camera(forward: Vector3) -> void:
-	var flat := Vector3(forward.x, 0.0, forward.z)
-	if flat.length_squared() < 1e-6:
-		return
-	# forward deseado = (sin(yaw), 0, cos(yaw)) => yaw = atan2(x, z).
-	var yaw_value: float = atan2(flat.x, flat.z)
-	if "yaw" in pilot:
-		pilot.yaw = yaw_value
+# El cuerpo ya apunta hacia el próximo aro. Compensa los hijos del rig para
+# alinear la vista al rumbo al reaparecer, también en aros que no siguen Z.
+func _face_camera() -> void:
 	var cm = pilot.get_node_or_null("ControllerManager")
-	var zgc = cm.zero_gravity_controller if cm != null and "zero_gravity_controller" in cm else null
-	if zgc != null and "yaw" in zgc:
-		zgc.yaw = yaw_value
-		zgc.pitch = 0.0
-		zgc.roll_angle = 0.0
-		zgc._last_rolled_basis = Basis(Vector3.UP, yaw_value)
-		zgc._last_sync_yaw = yaw_value
-		zgc._last_sync_pitch = 0.0
-		zgc._last_sync_roll = 0.0
+	var zero_g = cm.zero_gravity_controller if cm != null else null
+	if zero_g == null:
+		return
+	var rolled: Basis = zero_g._get_camera_child_basis().inverse()
+	var angles: Vector3 = rolled.get_euler()
+	pilot.pitch = angles.x
+	pilot.yaw = angles.y
+	zero_g.restore_snapshot({"yaw": angles.y, "pitch": angles.x,
+		"roll_angle": 0.0, "last_rolled_basis": rolled})
 
 # --- Input (solo intents; jamás velocidad ni transform) ---
 
@@ -585,10 +569,9 @@ func _rope_aim_dir() -> Vector3:
 	var forward: Vector3 = Vector3.ZERO
 	var camera_node = _pilot_camera()
 	if camera_node != null:
-		# +Z es BACK en el proyecto: la mirada es el eje +Z de la cámara.
-		forward = camera_node.global_transform.basis.z
+		forward = -camera_node.global_transform.basis.z
 	elif pilot != null:
-		forward = pilot.global_transform.basis.z
+		forward = -pilot.global_transform.basis.z
 	return forward.normalized() if forward.length_squared() > 1e-6 else Vector3.FORWARD
 
 # La cámara del pilot vive dentro del CameraRig. Se resuelve por tick (el CameraRig

@@ -132,7 +132,7 @@ func detonate(target_pilot = null) -> Dictionary:
 	if pilot.has_method("set_spin_real_enabled"):
 		pilot.set_spin_real_enabled(true)
 	if "velocity" in pilot:
-		pilot.set("velocity", result["velocity"])
+		pilot.set("velocity", pilot.velocity + result["velocity"])
 	if pilot.has_method("set_sim_up"):
 		var fallback: Vector3 = Vector3.UP
 		if pilot.has_method("get_sim_up"):

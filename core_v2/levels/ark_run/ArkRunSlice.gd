@@ -48,7 +48,7 @@ func _ready() -> void:
 	_build_explosion_modules(); _build_traversal_modules(); _build_industry_modules(); _build_suit_os_modules(); _build_wiring()
 	_apply_control_flags()
 	if pilot != null:
-		# F7: arranque real en ZERO_G; SPIN_REAL se activa recién al detonar.
+		# El núcleo arranca en vuelo SPIN_REAL de baja gravedad.
 		spawn_at_hub_start()
 
 # FD-325: gatillos (L2/R2) 100% gameplay (Propulsor/Cuerda) y hombros L1/R1 como los dos
@@ -205,10 +205,17 @@ func spawn_at_hub_start(r0: float = 4.0, z0: float = ENGINE_IGNITION_Z) -> void:
 	var position := Vector3(max(r0, 0.01), 0.0, z0)
 	var up: Vector3 = SpinFrame.up(position, Vector3.UP)
 	var x_axis: Vector3 = up.cross(Vector3(0.0, 0.0, -1.0)).normalized()
+	pilot.set_spin_real_enabled(true)
 	_place_pilot(Transform(Basis(x_axis, up, Vector3(0.0, 0.0, -1.0)).orthonormalized(), position), up, Vector3.ZERO)
+	if handrails != null:
+		handrails.grab(pilot)
 
 func _place_pilot(body_transform: Transform, up: Vector3, body_velocity: Vector3) -> void:
 	pilot.global_transform = body_transform; pilot.velocity = body_velocity; pilot.set_sim_up(up)
+	pilot.camera_rig.transform.basis = Basis.IDENTITY
+	var spring_arm = pilot._find_spring_arm(pilot.camera_rig)
+	if spring_arm != null:
+		spring_arm.transform.basis = Basis.IDENTITY
 	if "movement_logic" in pilot and is_instance_valid(pilot.movement_logic):
 		pilot.movement_logic.horizontal_velocity = Vector3.ZERO; pilot.movement_logic.wish_direction = Vector3.ZERO
 	if "jump_logic" in pilot and is_instance_valid(pilot.jump_logic): pilot.jump_logic.set_internal_velocity(0.0)
@@ -217,6 +224,11 @@ func _place_pilot(body_transform: Transform, up: Vector3, body_velocity: Vector3
 	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
 	if physics != null:
 		physics.flight_controls_enabled = true
+		physics.spin_omega = spin_omega
+		physics.a_axial = 0.0
+		physics.airborne_camera_extension = 0.0
+		physics._external_accel = Vector3.ZERO
+		physics._thruster_delta_v = Vector3.ZERO
 		physics._was_grounded = false; physics._slide_active = false; physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
 

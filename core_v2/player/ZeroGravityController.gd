@@ -93,6 +93,13 @@ func restore_snapshot(data: Dictionary) -> void:
 	if data.has("last_rolled_basis"):
 		_last_rolled_basis = data["last_rolled_basis"]
 
+	_last_sync_yaw = yaw
+	_last_sync_pitch = pitch
+	_last_sync_roll = roll_angle
+	if is_instance_valid(_camera_rig):
+		_camera_rig.transform.basis = _body.camera_basis_prefix * _last_rolled_basis
+		_snap_camera_rig_y()
+
 func get_standard_exit_orientation() -> Dictionary:
 	var min_p: float = deg2rad(_body.min_pitch) if _body and "min_pitch" in _body else deg2rad(-85.0)
 	var max_p: float = deg2rad(_body.max_pitch) if _body and "max_pitch" in _body else deg2rad(85.0)
@@ -158,7 +165,9 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 		if "pitch" in _body: _body.pitch = pitch
 
 	# 2. Rotate around the player's current local axes, never the map axes.
-	var rolled_basis: Basis = rotate_view(_last_rolled_basis, yaw_delta, pitch_delta, roll_delta)
+	var view_local: Basis = _last_rolled_basis * _camera_child_basis
+	var rolled_basis: Basis = rotate_view(view_local, yaw_delta, pitch_delta, roll_delta) \
+		* _camera_child_basis.inverse()
 	var prefix: Basis = _body.get("camera_basis_prefix") if "camera_basis_prefix" in _body else Basis.IDENTITY
 	_last_rolled_basis = rolled_basis
 
@@ -178,7 +187,8 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 	var move_dir := Vector3.ZERO
 	var has_movement := false
 	if input:
-		move_dir = flight_direction(_camera_rig.global_transform.basis, input)
+		var view: Basis = _camera.global_transform.basis if is_instance_valid(_camera) else _camera_rig.global_transform.basis
+		move_dir = flight_direction(view, input)
 		has_movement = move_dir.length_squared() > 0.01
 
 	# Mesh follows the desired movement direction only when moving
@@ -190,7 +200,7 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 
 	# 4. Velocity.
 	var i_factor: float = clamp(float(_setting("inertia_factor", DEFAULT_INERTIA_FACTOR)), 0.0, 1.0)
-	var speed_mult: float = float(_setting("sprint_multiplier", DEFAULT_SPRINT_MULTIPLIER)) if input and input.sprint and not input.roll_left and not input.roll_right else 1.0
+	var speed_mult: float = float(_setting("sprint_multiplier", DEFAULT_SPRINT_MULTIPLIER)) if input and input.sprint and not input.analog_move_active and not input.roll_left and not input.roll_right else 1.0
 	var move_speed: float = float(_setting("max_speed", DEFAULT_MAX_SPEED)) * speed_mult
 
 	# Kinematic behavior (current)

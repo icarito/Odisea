@@ -1,7 +1,7 @@
 extends Reference
 
 # FD-324 F7 / FD-325 T4 — control de gameplay de los slots Suit OS + estado del HUD.
-# Lee los holds reales de `player:thrusters` y `player:rope` (reubicables) o Shift/Q y E;
+# Consume las acciones grabadas del propulsor, el gancho y la recogida;
 # empuja en dirección de cámara/WASD y apunta la cuerda con la mirada elevada.
 # FD-325 T4: la presentación visual 3D/2D vive en ArkRunDiegeticJetV2 /
 # ArkRunDiegeticRopeV2 (un solo jet y un solo tether). Este módulo sólo calcula el

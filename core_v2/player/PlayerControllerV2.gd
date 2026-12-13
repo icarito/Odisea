@@ -85,17 +85,26 @@ func _step_spin_real(dt: float, input: InputDataV2) -> void:
 	spin_real_physics._up = _up
 	_up = spin_real_physics.update_up(global_transform.origin)
 	var flight_view: bool = spin_real_physics.flight_controls_enabled and camera_rig != null
-	var view: Basis = camera_rig.global_transform.basis if flight_view else Basis.IDENTITY
-	if not _rl_skip_camera_updates:
-		_update_camera_orbit_state(dt, input, not flight_view, not flight_view)
-		if flight_view:
-			view = spin_real_physics.update_flight_view(self, view, dt, input)
+	var view := Basis.IDENTITY
+	var camera_offset := Basis.IDENTITY
+	if flight_view:
+		var rig_basis: Basis = camera_rig.global_transform.basis
+		view = _cached_cam.global_transform.basis if is_instance_valid(_cached_cam) else rig_basis
+		camera_offset = rig_basis.inverse() * view
+		view = spin_real_physics.update_flight_view(self, view, dt, input)
+		if not _rl_skip_camera_updates:
+			_apply_orbit_zoom_delta(input.zoom_delta)
+			if input.fov_override > 0.0:
+				base_fov = input.fov_override
+	elif not _rl_skip_camera_updates:
+		_update_camera_orbit_state(dt, input)
 	spin_real_physics.step(self, dt, input, view)
 	_up = spin_real_physics._up
 	if flight_view:
-		camera_rig.global_transform.basis = view
+		camera_rig.global_transform.basis = (view * camera_offset.inverse()).orthonormalized()
 	if not _rl_skip_camera_updates:
-		_update_camera_view(dt)
+		var extension: float = spin_real_physics.airborne_camera_extension if not spin_real_physics._was_grounded else 0.0
+		_update_camera_view(dt, extension)
 	# SPIN_REAL ignora airlock_tracking_suspended: la camara no queda bloqueada por ese meta.
 	if _cached_spring_arm != null:
 		_cached_spring_arm.collision_mask = base_collision_mask
@@ -580,6 +589,14 @@ var _created_jump_logic := false
 var _created_movement_logic := false
 
 # --- SNAPSHOT SERIALIZATION ---
+static func _basis_snapshot(basis: Basis) -> Array:
+	return [basis.x.x, basis.x.y, basis.x.z, basis.y.x, basis.y.y, basis.y.z,
+		basis.z.x, basis.z.y, basis.z.z]
+
+static func _basis_from_snapshot(axes: Array) -> Basis:
+	return Basis(Vector3(axes[0], axes[1], axes[2]), Vector3(axes[3], axes[4], axes[5]),
+		Vector3(axes[6], axes[7], axes[8]))
+
 func get_full_snapshot() -> Dictionary:
 	var snapshot = {
 		"position": [ self.global_transform.origin.x, self.global_transform.origin.y, self.global_transform.origin.z],
@@ -609,6 +626,15 @@ func get_full_snapshot() -> Dictionary:
 	snapshot["landed_impact_vy"] = _landed_impact_vy
 	snapshot["landed_roll_grace"] = _landed_roll_grace_timer
 	snapshot["roll_crouch_buffer"] = _roll_crouch_buffer_timer
+	if spin_real_override and spin_real_physics != null and spin_real_physics.flight_controls_enabled:
+		snapshot["spin_flight"] = spin_real_physics.get_flight_snapshot()
+		snapshot["spin_body_basis"] = _basis_snapshot(global_transform.basis)
+		snapshot["spin_view_basis"] = _basis_snapshot(camera_rig.transform.basis)
+		snapshot["spin_jump_held"] = _jump_was_pressed
+	var zero_gravity = cm.zero_gravity_controller if cm and cm.current_mode == cm.Mode.ZERO_GRAVITY else null
+	if zero_gravity != null:
+		snapshot["zero_g_view_basis"] = _basis_snapshot(zero_gravity._get_movement_basis())
+		snapshot["zero_g_roll"] = zero_gravity.roll_angle
 	return snapshot
 
 func restore_snapshot(data: Dictionary) -> void:
@@ -665,6 +691,23 @@ func restore_snapshot(data: Dictionary) -> void:
 	if spin_real_physics != null and is_spin_real_active():
 		spin_real_physics._up = _up
 		_up = spin_real_physics.update_up(global_transform.origin)
+
+	if data.has("spin_flight") and spin_real_physics != null:
+		spin_real_physics.restore_flight_snapshot(data["spin_flight"])
+		_up = spin_real_physics._up
+		_jump_was_pressed = bool(data["spin_jump_held"])
+		global_transform.basis = _basis_from_snapshot(data["spin_body_basis"])
+		if camera_rig:
+			camera_rig.transform.basis = _basis_from_snapshot(data["spin_view_basis"])
+			camera_rig.force_update_transform()
+	if data.has("zero_g_view_basis"):
+		var manager = get_node_or_null("ControllerManager")
+		if manager != null and manager.zero_gravity_controller != null:
+			manager.zero_gravity_controller.restore_snapshot({
+				"velocity": velocity, "yaw": yaw, "pitch": pitch,
+				"roll_angle": data["zero_g_roll"],
+				"last_rolled_basis": _basis_from_snapshot(data["zero_g_view_basis"])
+			})
 
 func full_reset() -> void:
 	end_ragdoll()
@@ -1605,9 +1648,9 @@ func _update_camera_orbit_state(dt: float, input: InputDataV2, allow_auto_align:
 	yaw_deg = rad2deg(yaw)
 	pitch_deg = rad2deg(pitch)
 
-func _update_camera_view(dt: float) -> void:
+func _update_camera_view(dt: float, arm_extension: float = 0.0) -> void:
 	if (not _rl_skip_camera_updates) and _cached_spring_arm:
-		var arm_target := base_spring_length_3d
+		var arm_target := base_spring_length_3d + arm_extension
 		if is_crouching:
 			arm_target *= clamp(crouch_camera_zoom_ratio, 0.3, 1.0)
 		current_spring_length = lerp(current_spring_length, arm_target, 4.0 * dt)

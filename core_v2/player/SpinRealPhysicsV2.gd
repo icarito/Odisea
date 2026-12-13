@@ -3,6 +3,9 @@ const SpinFrameScript = preload("res://core_v2/systems/SpinFrame.gd")
 const FlightControls = preload("res://core_v2/player/ZeroGravityController.gd")
 const FLIGHT_ACCEL := 4.0
 const FLIGHT_BRAKE_DAMPING := 0.95
+const MIN_SUPPORT_GRAVITY := 0.4
+const FULL_ALIGNMENT_GRAVITY := 4.0
+const GROUND_CAMERA_ROLL_RATE := 1.5
 enum Landing { NORMAL, SLIDE, TUMBLE }
 const GROUND_PROBE_DISTANCE := 0.1
 const EPS := 0.000001
@@ -20,6 +23,7 @@ export(float) var spin_thruster_dv_max := 18.0
 export(float) var spin_thruster_rate_scale := 1.0
 export(float) var spin_snap := 0.25
 var flight_controls_enabled := false
+var airborne_camera_extension := 0.0
 var spin_thruster_dv_remaining := 0.0
 var _up: Vector3 = Vector3.UP
 var _external_accel: Vector3 = Vector3.ZERO
@@ -35,6 +39,39 @@ func update_up(position: Vector3) -> Vector3:
 	# SpinFrame conserva el último _up si |r_perp| < r_eps (zona del eje).
 	_up = SpinFrameScript.up(position, _up)
 	return _up
+func centrifugal_strength(position: Vector3) -> float:
+	return SpinFrameScript.a_centrif(position, spin_omega).length()
+
+func has_gravity_support(position: Vector3) -> bool:
+	return not flight_controls_enabled or centrifugal_strength(position) >= MIN_SUPPORT_GRAVITY
+
+func get_flight_snapshot() -> Dictionary:
+	return {
+		"omega": spin_omega,
+		"axial": a_axial,
+		"up": [_up.x, _up.y, _up.z],
+		"grounded": _was_grounded,
+		"sliding": _slide_active,
+		"tumble_timer": _tumble_timer,
+		"dv": spin_thruster_dv_remaining,
+		"external": [_external_accel.x, _external_accel.y, _external_accel.z],
+		"thruster": [_thruster_delta_v.x, _thruster_delta_v.y, _thruster_delta_v.z]
+	}
+
+func restore_flight_snapshot(data: Dictionary) -> void:
+	spin_omega = float(data["omega"])
+	a_axial = float(data["axial"])
+	_was_grounded = bool(data["grounded"])
+	_slide_active = bool(data["sliding"])
+	_tumble_timer = float(data["tumble_timer"])
+	spin_thruster_dv_remaining = float(data["dv"])
+	var up: Array = data["up"]
+	_up = Vector3(up[0], up[1], up[2])
+	var external: Array = data["external"]
+	_external_accel = Vector3(external[0], external[1], external[2])
+	var thruster: Array = data["thruster"]
+	_thruster_delta_v = Vector3(thruster[0], thruster[1], thruster[2])
+
 func add_spin_external_accel(accel: Vector3) -> void:
 	_external_accel += accel
 # Delta-v limitado por presupuesto finito.
@@ -100,9 +137,18 @@ func tick_tumble_recovery(dt: float, controller) -> bool:
 func update_flight_view(controller, view: Basis, dt: float, input) -> Basis:
 	var sensitivity: float = controller.mouse_sensitivity
 	var pitch_sign: float = -1.0 if controller.invert_mouse_y else 1.0
-	var roll: float = FlightControls.flight_roll_delta(input, deg2rad(90.0), dt) if not _probe_ground(controller) else 0.0
-	return FlightControls.rotate_view(view, -input.mouse_delta.x * sensitivity,
+	var grounded: bool = _probe_ground(controller)
+	var roll: float = FlightControls.flight_roll_delta(input, deg2rad(90.0), dt) if not grounded else 0.0
+	var next_view: Basis = FlightControls.rotate_view(view, -input.mouse_delta.x * sensitivity,
 		-input.mouse_delta.y * sensitivity * pitch_sign, roll)
+	if grounded:
+		# Level around the current line of sight so landing never redirects the view.
+		var target_up: Vector3 = _up.slide(next_view.z)
+		if target_up.length_squared() > EPS:
+			var angle: float = atan2(next_view.z.dot(next_view.y.cross(target_up)), next_view.y.dot(target_up))
+			var limit: float = GROUND_CAMERA_ROLL_RATE * dt
+			next_view = (Basis(next_view.z, clamp(angle, -limit, limit)) * next_view).orthonormalized()
+	return next_view
 
 func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	if controller == null or dt <= 0.0 or _tumble_timer > 0.0:
@@ -110,8 +156,13 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	var position: Vector3 = controller.global_transform.origin
 	var up: Vector3 = update_up(position)
 	var incoming_velocity: Vector3 = controller.velocity
-	controller.global_transform.basis = align_capsule_basis(
-		controller.global_transform.basis, up, dt, SpinFrameScript.r_perp(position).length())
+	if flight_controls_enabled:
+		var alignment: float = smoothstep(0.0, FULL_ALIGNMENT_GRAVITY, centrifugal_strength(position))
+		controller.global_transform.basis = align_capsule_basis(
+			controller.global_transform.basis, up, dt * alignment)
+	else:
+		controller.global_transform.basis = align_capsule_basis(
+			controller.global_transform.basis, up, dt, SpinFrameScript.r_perp(position).length())
 	var move_input: Vector2 = input.move_vec if input != null else Vector2.ZERO
 	var jump_pressed: bool = input != null and input.jump
 	var jump_logic = controller.get("jump_logic")
@@ -157,14 +208,14 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	if grounded and not jumped:
 		_step_grounded(controller, dt, incoming_velocity, external, thruster, up)
 	else:
-		if flight_controls_enabled and input != null:
+		if flight_controls_enabled and input != null and not jumped:
 			if input.roll_left and input.roll_right:
 				controller.velocity *= pow(FLIGHT_BRAKE_DAMPING, dt * 180.0)
 			else:
 				external += FlightControls.flight_direction(view, input) * FLIGHT_ACCEL
 		_step_airborne(controller, dt, external, thruster, up)
 	var grounded_now: bool = false
-	if not jumped:
+	if not jumped and has_gravity_support(controller.global_transform.origin):
 		grounded_now = _probe_ground(controller) or bool(controller.is_on_floor())
 		if grounded_now:
 			spin_thruster_dv_remaining = spin_thruster_dv_max
@@ -177,7 +228,11 @@ func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: 
 	var world_dir := Vector3.ZERO
 	if move_input.length_squared() > 0.0001 and controller.has_method("_get_move_direction"):
 		if flight_controls_enabled:
-			world_dir = view.x * move_input.x + view.z * move_input.y
+			var right: Vector3 = view.x.slide(up)
+			if right.length_squared() <= EPS:
+				right = up.cross(view.z)
+			right = right.normalized()
+			world_dir = right * move_input.x + up.cross(right) * (-move_input.y)
 		else:
 			world_dir = controller._get_move_direction(move_input)
 		world_dir -= up * world_dir.dot(up)
@@ -220,11 +275,11 @@ func _step_airborne(controller, dt: float, external: Vector3, thruster: Vector3,
 	var target_vel: Vector3 = state["velocity"]
 	var delta: Vector3 = state["position"] - position
 	var impact_speed: float = max(0.0, -controller.velocity.dot(up))
-	var collision = controller.move_and_collide(delta) if delta.length_squared() > EPS else null
+	var collision = controller.move_and_collide(delta) if delta.length_squared() > 0.0 else null
 	if collision == null:
 		controller.velocity = target_vel
 		return
-	if collision.normal.dot(up) > 0.5:
+	if collision.normal.dot(up) > 0.5 and has_gravity_support(controller.global_transform.origin):
 		_air_landed = true
 		var kind: int = handle_landing(controller, impact_speed)
 		if kind == Landing.TUMBLE:
@@ -236,6 +291,7 @@ func _step_airborne(controller, dt: float, external: Vector3, thruster: Vector3,
 		return
 	controller.velocity = target_vel.slide(collision.normal)
 func _probe_ground(controller) -> bool:
+	if not has_gravity_support(controller.global_transform.origin): return false
 	if _was_grounded and controller.is_on_floor(): return true
 	if not controller.is_inside_tree() or not controller.has_method("get_world"): return false
 	var world = controller.get_world()

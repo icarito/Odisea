@@ -69,6 +69,11 @@ func sync_to_gravity_world() -> void:
 
 func get_controller_mode_for_gravity_mode(gravity_mode: int) -> int:
 	if gravity_mode == GravityModes.Mode.ZERO_G:
+		if is_instance_valid(standard_controller) and standard_controller.has_method("is_spin_real_enabled") \
+				and standard_controller.is_spin_real_enabled():
+			var physics = standard_controller.get_spin_physics()
+			if physics != null and physics.flight_controls_enabled:
+				return Mode.STANDARD_1G
 		return Mode.ZERO_GRAVITY
 	# FD-323: SPIN_REAL usa el Pilot (física rotante integrada en su componente),
 	# no ZeroGravityController. Se conserva la velocidad al entrar/salir de ZERO_G.

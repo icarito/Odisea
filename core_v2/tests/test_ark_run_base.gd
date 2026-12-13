@@ -72,8 +72,8 @@ func test_scene_loads_headless_without_rotators() -> void:
 	assert_object(pilot).is_not_null()
 	assert_float(abs(pilot.global_transform.origin.z)).is_less(1.0)
 	assert_float(SpinFrame.r_perp(pilot.global_transform.origin).length()).is_less(8.0)
-	# F7: arranca en ZERO_G; SPIN_REAL se activa recién al detonar (ver F7).
-	assert_bool(pilot.is_spin_real_active()).is_false()
+	# El núcleo usa el mismo integrador rotante que el vuelo tras detonar.
+	assert_bool(pilot.is_spin_real_active()).is_true()
 
 	# Zonas consultables por posición: Puente +Z, Motor -Z.
 	assert_float(slice.get_bridge_z_min()).is_equal_approx(880.0, EPS)

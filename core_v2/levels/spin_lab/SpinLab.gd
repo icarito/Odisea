@@ -171,6 +171,7 @@ func _place_pilot(body_transform: Transform, up: Vector3, body_velocity: Vector3
 	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
 	if physics != null:
 		physics.flight_controls_enabled = true
+		physics.spin_omega = spin_omega
 		physics._was_grounded = false
 		physics._slide_active = false
 		physics._tumble_timer = 0.0

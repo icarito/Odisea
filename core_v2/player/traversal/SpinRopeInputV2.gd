@@ -19,7 +19,7 @@ const SWING_PULL_ACCEL := 12.0
 export(bool) var enabled := true
 # FD-325 T2: el touch no puede "mantener" un gatillo con el dedo quieto sobre un boton
 # mientras salta: ahi la cuerda es un toggle (tap engancha, tap o salto suelta). El
-# mando (RT) y el teclado (E) siguen en modo hold.
+# mando (RT) y el teclado (G) siguen en modo hold.
 export(bool) var touch_toggle_mode := false
 export(float) var rt_threshold := 0.25
 export(float) var max_range := 180.0

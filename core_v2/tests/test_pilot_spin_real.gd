@@ -247,14 +247,14 @@ func test_flight_translates_in_view_space_and_both_roll_buttons_brake() -> void:
 	var spin = pilot.get_spin_physics()
 	spin.flight_controls_enabled = true
 	spin.spin_omega = 0.0
-	var view: Basis = pilot.camera_rig.global_transform.basis
+	var view: Basis = pilot._cached_cam.global_transform.basis
 	var input := InputDataV2.new()
 	input.move_vec = Vector2.RIGHT
 	input.jump = true
 	pilot.step(DT, input)
 	assert_float(pilot.velocity.dot(view.x)).is_greater(0.0)
 	assert_float(pilot.velocity.dot(view.y)).is_greater(0.0)
-	assert_float(pilot.camera_rig.global_transform.basis.x.dot(view.x)).is_greater(0.9999)
+	assert_float(pilot._cached_cam.global_transform.basis.x.dot(view.x)).is_greater(0.9999)
 
 	input.jump = false
 	input.crouch = true
@@ -265,10 +265,52 @@ func test_flight_translates_in_view_space_and_both_roll_buttons_brake() -> void:
 	input.crouch = false
 	input.roll_left = true
 	pilot.step(DT, input)
-	var rolled: Basis = pilot.camera_rig.global_transform.basis
+	var rolled: Basis = pilot._cached_cam.global_transform.basis
 	assert_float(rolled.x.dot(view.y)).is_less(-0.01)
 	var speed: float = pilot.velocity.length()
 	input.roll_right = true
 	pilot.step(DT, input)
 	assert_float(pilot.velocity.length()).is_less(speed)
-	assert_float(pilot.camera_rig.global_transform.basis.x.dot(rolled.x)).is_greater(0.9999)
+	assert_float(pilot._cached_cam.global_transform.basis.x.dot(rolled.x)).is_greater(0.9999)
+
+func test_axis_crossing_preserves_view_and_replays_from_a_snapshot() -> void:
+	var pilot = auto_free(PilotScene.instance())
+	add_child(pilot)
+	pilot.set_physics_process(false)
+	pilot.set_spin_real_enabled(true)
+	pilot.global_transform.origin = Vector3(10.0, 0.0, 0.0)
+	var camera_offset: Basis = pilot.camera_rig.global_transform.basis.inverse() * pilot._cached_cam.global_transform.basis
+	pilot.camera_rig.global_transform.basis = camera_offset.inverse()
+	var spin = pilot.get_spin_physics()
+	spin.flight_controls_enabled = true
+	spin.spin_omega = 0.3
+	assert_float(spin.centrifugal_strength(pilot.global_transform.origin)).is_equal_approx(0.9, 0.0001)
+	assert_float(spin.centrifugal_strength(Vector3(0, 0, 90))).is_equal(0.0)
+	pilot.velocity = Vector3(-12.0, -3.0, 0.0)
+	var input := InputDataV2.new()
+	input.move_vec = Vector2.UP
+	input.roll_left = true
+	for _tick in range(20):
+		pilot.step(DT, input)
+	var snapshot: Dictionary = parse_json(JSON.print(pilot.get_full_snapshot()))
+	var view: Basis = pilot._cached_cam.global_transform.basis
+	input.roll_left = false
+	var min_gravity := INF
+	for _tick in range(70):
+		pilot.step(DT, input)
+		min_gravity = min(min_gravity, spin.centrifugal_strength(pilot.global_transform.origin))
+	var final_position: Vector3 = pilot.global_transform.origin
+	var final_velocity: Vector3 = pilot.velocity
+	assert_float(min_gravity).is_less(0.02)
+	assert_float(spin.centrifugal_strength(final_position)).is_greater(0.3)
+	assert_float(final_velocity.z).is_less(-5.0)
+	assert_float(pilot._cached_cam.global_transform.basis.y.dot(view.y)).is_greater(0.9999)
+
+	pilot.restore_snapshot(snapshot)
+	assert_float(pilot._cached_cam.global_transform.basis.y.dot(view.y)).is_greater(0.9999)
+	for _tick in range(70):
+		var replay_frame := InputDataV2.new()
+		replay_frame.from_dict(input.to_dict())
+		pilot.step(DT, replay_frame)
+	assert_vector3(pilot.global_transform.origin).is_equal_approx(final_position, Vector3.ONE * 0.0001)
+	assert_vector3(pilot.velocity).is_equal_approx(final_velocity, Vector3.ONE * 0.0001)
