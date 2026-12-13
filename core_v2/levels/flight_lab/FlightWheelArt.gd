@@ -10,8 +10,15 @@ const BuilderScript = preload("res://core_v2/levels/flight_lab/FlightWheelGaller
 const Gallery = preload("res://core_v2/levels/flight_lab/FlightWheelGeometry.gd")
 
 const SECTOR_CODES := ["01", "02", "03", "04"]
+# Pico solar medido en ringed_gas_giant_planet.hdr: UV (0.2500, 0.5000) -> +X en espacio de PanoramaSky.
+const SUN_SKY_DIR := Vector3.RIGHT
+const SUN_COLOR := Color(1.0, 0.96, 0.90)
+const SUN_ENERGY := 1.95
 
 var _built := false
+var _env: Environment = null
+var _sun: DirectionalLight = null
+var _last_sky_rot := Vector3(INF, INF, INF)
 
 func _ready() -> void:
 	call_deferred("_build_art")
@@ -31,6 +38,7 @@ func _build_art() -> void:
 	if wheel != null:
 		_restyle_gallery(wheel, cfg, pal)
 	_tune_environment(host)
+	_setup_sun(host)
 
 	var builder = BuilderScript.new(pal)
 	var merged: ArrayMesh = builder.build_all(cfg)
@@ -41,6 +49,10 @@ func _build_art() -> void:
 
 	_build_sector_plates(cfg)
 	_build_work_lights(cfg)
+
+func _process(_delta: float) -> void:
+	if _built:
+		_sync_sun_to_sky()
 
 func _read_gallery_layout(host: Node) -> Dictionary:
 	var wheel := host.get_node_or_null("Wheel")
@@ -104,10 +116,12 @@ func _tune_environment(host: Node) -> void:
 	if world_env == null or world_env.environment == null:
 		return
 	var env := world_env.environment
-	env.ambient_light_color = Color(0.60, 0.68, 0.80)
-	env.ambient_light_energy = 0.56
+	_env = env
+	env.ambient_light_color = Color(0.56, 0.66, 0.80)
+	env.ambient_light_energy = 0.72
+	env.ambient_light_sky_contribution = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.06
+	env.tonemap_exposure = 1.08
 	env.glow_enabled = true
 	env.glow_bicubic_upscale = true
 	env.glow_intensity = 0.36
@@ -115,6 +129,30 @@ func _tune_environment(host: Node) -> void:
 	env.glow_bloom = 0.06
 	env.glow_hdr_threshold = 2.45
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+
+func _setup_sun(host: Node) -> void:
+	_sun = host.get_node_or_null("KeyLight") as DirectionalLight
+	if _sun == null:
+		return
+	_sun.light_color = SUN_COLOR
+	_sun.light_energy = SUN_ENERGY
+	var gate: Node = get_node_or_null("/root/GLES3VendorGate")
+	var low_tier: bool = gate != null and gate.has_method("is_low_tier") and bool(gate.is_low_tier())
+	_sun.shadow_enabled = not low_tier
+	_sync_sun_to_sky()
+
+func _sync_sun_to_sky() -> void:
+	if _sun == null or _env == null:
+		return
+	var sky_rot: Vector3 = _env.background_sky_rotation
+	if sky_rot == _last_sky_rot:
+		return
+	_last_sky_rot = sky_rot
+	var toward_sun: Vector3 = Basis(sky_rot).xform(SUN_SKY_DIR).normalized()
+	var travel_dir: Vector3 = -toward_sun
+	var up_ref: Vector3 = Vector3.RIGHT if abs(travel_dir.dot(Vector3.UP)) > 0.95 else Vector3.UP
+	var basis: Basis = Transform.IDENTITY.looking_at(travel_dir, up_ref).basis
+	_sun.transform = Transform(basis, _sun.transform.origin)
 
 func _build_sector_plates(cfg: Dictionary) -> void:
 	var holder := Spatial.new()
@@ -182,9 +220,9 @@ func _build_work_lights(cfg: Dictionary) -> void:
 		var light := OmniLight.new()
 		light.name = "BayWorkLight_%02d" % (k + 1)
 		light.light_color = Color(1.0, 0.84, 0.58)
-		light.light_energy = 1.45
-		light.omni_range = 10.5
-		light.omni_attenuation = 1.35
+		light.light_energy = 1.85
+		light.omni_range = 12.5
+		light.omni_attenuation = 1.25
 		light.shadow_enabled = false
 		light.translation = anchor_pos + Vector3.BACK * 1.45 + frame.basis.y * 0.45
 		holder.add_child(light)
