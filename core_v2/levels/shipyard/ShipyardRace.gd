@@ -181,6 +181,11 @@ func _apply_suit() -> void:
 		return
 	if rope_input != null:
 		rope_input.get_rope().max_len = float(_suit.rope_max_len)
+		# El alcance de adquisición sigue al traje: `attach()` recorta la longitud a
+		# `max_len`, pero sólo se puede enganchar dentro de `max_range`. Si `max_range`
+		# quedara fijo en 60, la cuerda larga del Ingeniero/Pesado nunca se usaría y el
+		# Ágil agarraría anclajes más lejos de lo que su cuerda permite (snap a 56).
+		rope_input.max_range = float(_suit.rope_max_len)
 		rope_input.reel_speed = float(_suit.rope_reel_speed)
 		rope_input.reel_accel = float(_suit.rope_reel_accel)
 	var physics = pilot.get_spin_physics() if pilot != null and pilot.has_method("get_spin_physics") else null

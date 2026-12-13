@@ -33,9 +33,24 @@ func test_suit_applied_to_rope_and_thruster_knobs() -> void:
 	# Cuerda larga con reel rápido del Ingeniero.
 	assert_float(float(scene.rope_input.get_rope().max_len)).is_equal_approx(float(engineer.rope_max_len), 1e-4)
 	assert_float(float(scene.rope_input.reel_speed)).is_equal_approx(float(engineer.rope_reel_speed), 1e-4)
+	# El alcance de enganche sigue al traje (no queda fijo en 60): el Ingeniero llega más
+	# lejos porque su cuerda es más larga.
+	assert_float(float(scene.rope_input.max_range)).is_equal_approx(float(engineer.rope_max_len), 1e-4)
+	assert_float(float(scene.rope_input.max_range)).is_greater(60.0)
 	# Propulsor débil del Ingeniero (Δv y respuesta).
 	assert_float(float(physics.spin_thruster_dv_max)).is_equal_approx(float(engineer.thruster_dv_max), 1e-4)
 	assert_float(float(physics.spin_thruster_rate_scale)).is_equal_approx(float(engineer.air_control), 1e-4)
+	remove_child(scene)
+	scene.free()
+	_cleanup(p)
+
+func test_agile_suit_shorter_rope_also_shrinks_reach() -> void:
+	# El Ágil no debe poder enganchar anclajes más lejos de lo que su cuerda corta permite.
+	var p := _tmp_path("agile_reach")
+	var scene = _scene("agile", p)
+	var agile := SuitScript.load_suit("agile")
+	assert_float(float(scene.rope_input.max_range)).is_equal_approx(float(agile.rope_max_len), 1e-4)
+	assert_float(float(scene.rope_input.max_range)).is_less(60.0)
 	remove_child(scene)
 	scene.free()
 	_cleanup(p)

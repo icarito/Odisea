@@ -97,6 +97,36 @@ func test_corrupt_file_is_ignored_without_crashing() -> void:
 	assert_float(records.best_time("andamio-01")).is_equal(INF)
 	_cleanup(records)
 
+func test_one_corrupt_entry_does_not_wipe_the_others() -> void:
+	# Un archivo con una entrada inválida (time_sec INF / null) no debe borrar los demás
+	# récords: solo se descarta esa entrada.
+	var p := _tmp_path("partial")
+	var file := File.new()
+	file.open(p, File.WRITE)
+	file.store_string('{"schema_version": 1, "last_suit": "agile", "tracks": {' \
+		+ '"andamio-01": {"time_sec": 70.0, "medal": "silver", "suit": "agile", "ghost": []},' \
+		+ '"rota": {"time_sec": 1e999, "medal": "gold"},' \
+		+ '"otra": {"time_sec": -3.0, "medal": "gold"}' \
+		+ '}}')
+	file.close()
+	var records = auto_free(RecordsScript.new(p))
+	# La válida sobrevive.
+	assert_bool(records.has_record("andamio-01")).is_true()
+	assert_float(records.best_time("andamio-01")).is_equal_approx(70.0, 1e-6)
+	# Las inválidas se descartan (no quedan registradas como récord).
+	assert_bool(records.has_record("rota")).is_false()
+	assert_bool(records.has_record("otra")).is_false()
+	_cleanup(records)
+
+func test_submit_bad_time_is_ignored() -> void:
+	var p := _tmp_path("badtime")
+	var records = auto_free(RecordsScript.new(p))
+	var track := _track()
+	assert_bool(records.submit_run(track, INF, _ghost(1), "standard")["improved"]).is_false()
+	assert_bool(records.submit_run(track, 0.0, _ghost(1), "standard")["improved"]).is_false()
+	assert_bool(records.has_record("andamio-01")).is_false()
+	_cleanup(records)
+
 func test_best_medal_any_for_global_unlock() -> void:
 	var p := _tmp_path("any")
 	var records = auto_free(RecordsScript.new(p))

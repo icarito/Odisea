@@ -51,8 +51,19 @@ func load_from_disk() -> bool:
 	if typeof(tracks) == TYPE_DICTIONARY:
 		for track_id in tracks.keys():
 			var entry = tracks[track_id]
-			if typeof(entry) == TYPE_DICTIONARY:
-				_data["tracks"][String(track_id)] = _sanitize_entry(entry)
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			# Una entrada con time_sec inválido/INF/≤0 está corrupta: se descarta ESA entrada
+			# (no se guarda como récord fantasma) sin perder el resto de las pistas del archivo.
+			var raw_time = entry.get("time_sec", INF)
+			var raw_type: int = typeof(raw_time)
+			if raw_type != TYPE_REAL and raw_type != TYPE_INT:
+				continue
+			var time_sec := float(raw_time)
+			# ≤0, INF/NaN: entrada corrupta, se descarta sin afectar al resto del archivo.
+			if time_sec <= 0.0 or time_sec >= INF or time_sec != time_sec:
+				continue
+			_data["tracks"][String(track_id)] = _sanitize_entry(entry)
 	return true
 
 func save_to_disk() -> bool:
@@ -119,19 +130,15 @@ func submit_run(track: Dictionary, time_sec: float, ghost: Array, suit_id: Strin
 			"medal": TrackScript.MEDAL_NONE, "record": false}
 	var medal := TrackScript.classify_medal(track, time_sec)
 	var previous := best_time(track_id)
+	# Sin récord previo, `previous` es INF y `time_sec < INF` ⇒ improved=true (rama única).
 	var improved := time_sec < previous
-	var entry := {
-		"time_sec": time_sec,
-		"medal": medal,
-		"suit": _sanitize_suit(suit_id),
-		"ghost": _sanitize_ghost(ghost),
-	}
 	if improved:
-		_data["tracks"][track_id] = entry
-	elif not has_record(track_id):
-		# Sin récord previo válido (p. ej. archivo descartado) igual se guarda.
-		_data["tracks"][track_id] = entry
-		improved = true
+		_data["tracks"][track_id] = {
+			"time_sec": time_sec,
+			"medal": medal,
+			"suit": _sanitize_suit(suit_id),
+			"ghost": _sanitize_ghost(ghost),
+		}
 	return {"improved": improved, "previous_time": previous, "time_sec": time_sec,
 		"medal": medal, "record": improved}
 
