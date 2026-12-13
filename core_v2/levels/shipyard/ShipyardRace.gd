@@ -250,15 +250,6 @@ func tick(dt: float) -> void:
 		hud.refresh(_hud_data())
 	_poll_restart()
 
-# F1: el flanco de reinicio se registra ya en el evento de input (aunque el árbol esté
-# pausado), no sólo al tickear: `InputProviderV2.get_input()` consume el polling de acción.
-func _input(_event: InputEvent) -> void:
-	if Input.is_action_just_pressed("restart_total") \
-			or Input.is_action_just_pressed("restart_last_ring"):
-		if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null \
-				and pilot.input_provider.has_method("get_input"):
-			pilot.input_provider.get_input()
-
 func _physics_process(dt: float) -> void:
 	tick(dt)
 
