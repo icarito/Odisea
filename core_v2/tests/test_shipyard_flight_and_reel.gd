@@ -124,3 +124,35 @@ func test_hint_hides_on_move() -> void:
 	scene.hud.tick_hints(DT, true)
 	assert_bool(scene.hud._hints.visible).is_false()
 	scene.free()
+
+# Determinismo del reel: el notch acumulado en _input se consume UNA vez por tick (no en
+# _input), así que la misma secuencia de notches por tick produce la misma longitud. Y
+# _input NO llama get_input()/avanza replay (no hay doble lectura fuera del tick).
+func test_reel_notch_is_consumed_once_per_tick_deterministically() -> void:
+	var lengths := []
+	for _run in range(2):
+		var scene = _scene()
+		for _i in range(3):
+			yield(get_tree(), "physics_frame")
+		var bolts := []
+		for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+			bolts.append((a as Spatial).global_transform.origin)
+		scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+		scene.fast_forward(1)
+		var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+		Input.action_press("rope_grapple")
+		scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+		scene._rope_prev_pressed = true
+		# Dos notches "recoger" y un tick: se consumen como reel_dir=-1 (el clamp interno)
+		# en el MISMO tick; el siguiente tick sin notch no recoge más.
+		scene._input(_wheel(BUTTON_WHEEL_UP, true))
+		scene._input(_wheel(BUTTON_WHEEL_UP, true))
+		assert_int(int(scene._reel_notch)).is_equal(-2)  # acumulado, NO consumido en _input
+		scene.tick(DT)
+		assert_float(scene._reel_notch).is_equal(0.0)    # consumido exactamente en el tick
+		lengths.append(stepify(scene.rope_input.get_rope().get_rope_length(), 0.0001))
+		Input.action_release("rope_grapple")
+		scene._rope_prev_pressed = false
+		scene.free()
+	# Igual entrada => igual longitud (determinista).
+	assert_float(lengths[0]).is_equal(lengths[1])
