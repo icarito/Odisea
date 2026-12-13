@@ -30,6 +30,8 @@ var digital_camera_enabled := true
 
 var joy_look_sensitivity := 15.0
 var joy_move_sensitivity := 1.0
+# FlightWheel mantiene la traslación Y en los ejes SDL aun con vista invertida.
+var canonical_move_y := false
 var hardware_look_sensitivity := 1.0
 var touch_camera_sensitivity := 0.003
 const JOY_DEADZONE := 0.2
@@ -423,7 +425,7 @@ func _ensure_axis_profile_resolved() -> void:
 	handheld_axis_correction_enabled = has_x or has_y
 	handheld_axis_profile = "manual_invert_xy" if (has_x and has_y) else ("manual_invert_x" if has_x else ("manual_invert_y" if has_y else "none"))
 	_invert_joy_move_x = has_x
-	_invert_joy_move_y = has_y
+	_invert_joy_move_y = has_y and not canonical_move_y
 	_invert_joy_look_x = has_x
 	_invert_joy_look_y = has_y
 
@@ -564,6 +566,7 @@ func _read_live_input() -> InputDataV2:
 	if hardware_input_enabled:
 		_ensure_axis_profile_resolved()
 		var axis_inv := axis_inversion()
+		var move_inversion := Vector2(axis_inv.x, 1.0 if canonical_move_y else axis_inv.y)
 
 		var raw_move_vec = Vector2(
 			_action_strength("move_right") - _action_strength("move_left"),
@@ -573,7 +576,7 @@ func _read_live_input() -> InputDataV2:
 		# runtime no expone get_joy_axis. Se invierten igual, salvo el vector digital de
 		# teclado (0/1 exactos), para que la correccion cubra las dos fuentes.
 		if not _is_digital_move_vector(raw_move_vec):
-			raw_move_vec = Vector2(raw_move_vec.x * axis_inv.x, raw_move_vec.y * axis_inv.y)
+			raw_move_vec = raw_move_vec * move_inversion
 
 		d.jump = _action_pressed("jump")
 		d.sprint = _action_pressed("run")
@@ -621,8 +624,8 @@ func _read_live_input() -> InputDataV2:
 		hud_widget_activate_slot = -1
 
 		# --- JOYSTICK SPRINT (Physical) ---
-		var joy_move_x = _joy_axis(JOY_AXIS_0) * axis_inv.x
-		var joy_move_y = _joy_axis(JOY_AXIS_1) * axis_inv.y
+		var joy_move_x = _joy_axis(JOY_AXIS_0) * move_inversion.x
+		var joy_move_y = _joy_axis(JOY_AXIS_1) * move_inversion.y
 		var joy_move = Vector2(
 			joy_move_x,
 			joy_move_y

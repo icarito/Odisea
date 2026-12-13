@@ -17,6 +17,7 @@ var _previous_grapple := false
 
 func _ready() -> void:
 	process_priority = 100
+	pilot.input_provider.canonical_move_y = true
 	_previous_mode = GravityWorld.get_current_gravity_mode()
 	GravityWorld.set_gravity_mode(GravityModes.Mode.ZERO_G)
 	pilot.get_node("ControllerManager").set_gravity_mode(GravityModes.Mode.ZERO_G)
