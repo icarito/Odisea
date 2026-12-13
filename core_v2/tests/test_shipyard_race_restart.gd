@@ -92,6 +92,34 @@ func test_race_touch_scheme_active_on_enter_restored_on_exit() -> void:
 	assert_bool(ui.is_spin_controls_active()).is_false()
 	assert_bool(ui.is_race_touch_layout()).is_false()
 
+# Requisito del gate: entrar y salir de la pista deja MobileUIManager EXACTAMENTE como estaba,
+# para cualquier estado previo (menú inactivo/default, race_touch activo, default activo).
+func test_enter_and_exit_leave_mobile_ui_unchanged() -> void:
+	var ui = get_node_or_null("/root/MobileUIManager")
+	if ui == null or not ui.has_method("set_spin_controls_active"):
+		return
+	var combos := [[false, false], [true, true], [true, false], [false, true]]
+	for combo in combos:
+		var was_active: bool = combo[0]
+		var was_race_touch: bool = combo[1]
+		ui.set_race_touch_layout("race_touch" if was_race_touch else "default")
+		ui.set_spin_controls_active(was_active)
+		var scene = load(ScenePath).instance()
+		add_child(scene)
+		scene.set_physics_process(false)
+		remove_child(scene)
+		scene.free()
+		# Sin supuestos sobre el orden: el estado tras entrar+saliar == estado previo.
+		assert_bool(ui.is_spin_controls_active()).override_failure_message(
+			"active no restaurado, previo active=%s race_touch=%s" % [was_active, was_race_touch]) \
+			.is_equal(was_active)
+		assert_bool(ui.is_race_touch_layout()).override_failure_message(
+			"layout no restaurado, previo active=%s race_touch=%s" % [was_active, was_race_touch]) \
+			.is_equal(was_race_touch)
+	# Limpieza.
+	ui.set_race_touch_layout("default")
+	ui.set_spin_controls_active(false)
+
 func test_restores_race_touch_when_previous_scene_used_it() -> void:
 	var ui = get_node_or_null("/root/MobileUIManager")
 	if ui == null or not ui.has_method("set_spin_controls_active"):
