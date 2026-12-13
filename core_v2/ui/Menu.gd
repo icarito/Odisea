@@ -2,7 +2,13 @@ extends Control
 
 const VirtualMouse = preload("res://core_v2/ui/VirtualMouse.gd")
 const ExperimentsMenuScript = preload("res://core_v2/ui/ExperimentsMenu.gd")
-const FIRST_GAME_SCENE := "res://core_v2/levels/interiors/Dome_Intro.tscn"
+# FD-326 F2: Nueva partida arranca en la selección de pistas del Astillero (juego de
+# carreras standalone). La campaña (Dome/RingHub/MachineBay) queda accesible sólo por
+# Experimentos; no cambia su código ni sus escenas.
+const FIRST_GAME_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
+# Destino del autostart de perfil (ODISEA_AUTOSTART_GAME): la pista jugable, para medir un
+# frame de gameplay real sin pasar por la UI de selección.
+const AUTOSTART_GAME_SCENE := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
 const MENU_BGM := "Tin Cosmos"
 # RingHub no tiene BGMZoneV2, asi que este crossfade es la unica musica del arranque: queda
 # sonando la entrada al nivel en vez de cortarse.
@@ -60,7 +66,10 @@ func _ready():
 	# gameplay real en un build release (sin replay y sin engine debug), que es lo
 	# que necesita el plan low-end para comparar tasas de fisica con FRT_PERF.
 	if OS.get_environment("ODISEA_AUTOSTART_GAME") != "":
-		call_deferred("_start_game", FIRST_GAME_SCENE)
+		# FD-326 F2: FIRST_GAME_SCENE ahora es la selección de pistas (UI). Para que el path
+		# de perfil medida-Boot mida un frame de JUEGO (no del menú), el autostart entra
+		# directo a la pista jugable (la 1) en vez de a la selección.
+		call_deferred("_start_game", AUTOSTART_GAME_SCENE)
 
 	_check_save_game()
 	_connect_signals()
@@ -442,7 +451,7 @@ func _begin_start_game(scene_path):
 	# que la BGMZoneV2 del nivel se registre. Otros destinos (Continue a mitad de
 	# partida) dejan que SceneManager haga su fade-out/in por defecto y que la propia
 	# zona decida la musica al cargar.
-	if scene_path == FIRST_GAME_SCENE:
+	if scene_path == FIRST_GAME_SCENE and FIRST_GAME_SHADER_CACHE.has(FIRST_GAME_SCENE):
 		_start_first_game_bgm()
 
 # crossfade_to_song() hace un load() sincronico del mp3 (AudioManager.gd): la

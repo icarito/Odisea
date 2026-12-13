@@ -277,7 +277,13 @@ func refresh_visibility() -> void:
 	var current_scene = tree.current_scene
 	var in_menu: bool = current_scene != null \
 		and String(current_scene.filename).find("Menu.tscn") != -1
-	var hidden: bool = in_menu or _cinematic_active or (tree.paused and not in_hud_mode) or touch_idle \
+	# FD-326 F2: pantallas del Astillero (selección de pistas, carrera, resultados) no tienen
+	# HUD diegético de SuitOS. Esos rotulos de reserva ("[OFFLINE] PLAYER:FLASHLIGHT...") se
+	# dibujaban sobre su UI; se ocultan como en el menú.
+	var in_no_suitos_hud: bool = current_scene != null \
+		and current_scene.is_in_group("no_suitos_hud")
+	var hidden: bool = in_menu or in_no_suitos_hud or _cinematic_active \
+		or (tree.paused and not in_hud_mode) or touch_idle \
 		or (screen_open and not _drop_targets_visible)
 	var has_screens: bool = suit_os != null and not suit_os.get_registered_screens().empty()
 	if not is_instance_valid(_widget_root):

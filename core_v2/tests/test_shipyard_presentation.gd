@@ -10,6 +10,8 @@ const FIXED_DT := 1.0 / 60.0
 
 func _fresh_scene() -> Node:
 	var scene = load(ScenePath).instance()
+	# F2: apagar la persistencia para no leer/escribir récords reales del `user://`.
+	scene.persist_records = false
 	add_child(scene)
 	scene.set_physics_process(false)
 	return scene

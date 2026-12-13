@@ -14,11 +14,13 @@ extends GdUnitTestSuite
 # o si un target_scene / target_spawn_id apunta a un destino inexistente.
 
 const MenuScript = preload("res://core_v2/ui/Menu.gd")
+const ExperimentsScript = preload("res://core_v2/levels/Experiments.gd")
 const BayAirlockTriggerScript = preload("res://core_v2/props/tube/BayAirlockTrigger.gd")
 const HangarTransitionScript = preload("res://core_v2/props/hangar/HangarTransition.gd")
 const AirlockZoneScript = preload("res://core_v2/components/AirlockZoneV2.gd")
 const MachineLevelScript = preload("res://core_v2/props/machines/MachineLevel.gd")
 
+const TRACK_SELECT := "res://core_v2/ui/shipyard/TrackSelect.tscn"
 const DOME_INTRO := "res://core_v2/levels/interiors/Dome_Intro.tscn"
 const DOME_HANGAR := "res://core_v2/levels/interiors/Dome_Intro_Hangar.tscn"
 const MAGRAIL_HANGAR_TO_RINGHUB := "res://core_v2/levels/MagRailHangarToRingHub.tscn"
@@ -188,8 +190,16 @@ func _discover_edges_for_scene(scene_path: String) -> Array:
 	return edges
 
 
-func test_first_game_scene_is_dome_intro_and_maintenance_enabled() -> void:
-	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(DOME_INTRO)
+func test_first_game_scene_is_track_select_and_campaign_via_experiments() -> void:
+	# FD-326 F2: Nueva partida arranca en la selección de pistas del Astillero (juego de
+	# carreras). La campaña quedó accesible sólo por Experimentos, no como FIRST_GAME_SCENE.
+	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(TRACK_SELECT)
+	assert_bool(ResourceLoader.exists(TRACK_SELECT)).is_true()
+	# La campaña sigue viva y accesible desde la lista de Experimentos.
+	var experiments := []
+	for entry in ExperimentsScript.LIST:
+		experiments.append(String(entry["scene"]))
+	assert_array(experiments).contains([DOME_INTRO])
 	var director := get_node_or_null("/root/DomeSystemDirector")
 	assert_object(director).is_not_null()
 	assert_bool(director.is_maintenance_override_enabled()).is_true()
@@ -317,7 +327,10 @@ func test_campaign_route_reachability_and_valid_targets() -> void:
 	assert_bool(ResourceLoader.exists(start_scene)).is_true()
 
 	var visited := {}
-	var queue := [start_scene]
+	# F2: la campaña ya no cuelga de FIRST_GAME_SCENE (que es la selección de pistas). Se
+	# recorre desde el arranque (Astillero) y también desde la entrada de la campaña por
+	# Experimentos (su raíz Domo), que es la vía nueva para entrar a la campaña.
+	var queue := [start_scene, DOME_INTRO]
 	var all_edges := []
 
 	while not queue.empty():
