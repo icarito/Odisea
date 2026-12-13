@@ -213,6 +213,10 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 				controller.velocity *= pow(FLIGHT_BRAKE_DAMPING, dt * 180.0)
 			else:
 				external += FlightControls.flight_direction(view, input) * FLIGHT_ACCEL
+				if input.thruster_boost and not input.crouch:
+					apply_spin_thruster(-view.z, dt)
+					thruster += _thruster_delta_v
+					_thruster_delta_v = Vector3.ZERO
 		_step_airborne(controller, dt, external, thruster, up)
 	var grounded_now: bool = false
 	if not jumped and has_gravity_support(controller.global_transform.origin):

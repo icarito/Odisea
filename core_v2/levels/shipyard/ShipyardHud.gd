@@ -37,7 +37,7 @@ func _ready() -> void:
 	_hints.add_color_override("font_color", Color(0.7, 0.85, 0.95, 0.9))
 	_hints.add_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	# Sin punto suelto al final; texto limpio.
-	_hints.text = "WASD · Mouse · Q/E · Space/C · G"
+	_hints.text = "WASD · Mouse · Q/E · Space · C · G"
 	# Anclado ABAJO-IZQUIERDA por anchors (sigue el alto real del viewport al redimensionar,
 	# no un margin_top calculado una sola vez).
 	_hints.anchor_left = 0.0

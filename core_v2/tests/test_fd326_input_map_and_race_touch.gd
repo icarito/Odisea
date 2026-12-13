@@ -96,9 +96,9 @@ func test_every_device_reaches_rope_grapple() -> void:
 	assert_bool(_has_event("rope_grapple", _mouse(BUTTON_RIGHT))).is_true()
 
 func test_every_device_reaches_thruster_boost() -> void:
-	# FD-325 B: el propulsor migró de Shift y al botón táctil. B baja y LT recoge cuerda.
+	# Espacio activa propulsores en el aire. B baja y LT recoge cuerda.
 	assert_bool(_has_event("thruster_boost", _joy_button(1))).is_false()
-	assert_bool(_has_event("thruster_boost", _key(KEY_SHIFT))).is_true()
+	assert_bool(_has_event("thruster_boost", _key(KEY_SPACE))).is_true()
 	assert_bool(_has_event("thruster_boost", _key(KEY_Q))).is_false()
 	# LT ya NO es propulsor (es reel): eje 4 y botón L2 fuera de thruster_boost.
 	assert_bool(_has_event("thruster_boost", _joy_axis(4, 1.0))).is_false()
@@ -106,7 +106,8 @@ func test_every_device_reaches_thruster_boost() -> void:
 
 func test_shared_shift_no_longer_double_maps_run() -> void:
 	# Antes de F1 Shift disparaba `run` Y `thruster_boost`: el mismo botón hacía dos cosas.
-	assert_bool(_has_event("run", _key(KEY_SHIFT))).is_false()
+	assert_bool(_has_event("run", _key(KEY_SHIFT))).is_true()
+	assert_bool(_has_event("thruster_boost", _key(KEY_SHIFT))).is_false()
 	# `run` queda como modifier dedicado (tapa L3); el sprint oficial es la deflexión del stick.
 	assert_bool(_has_event("run", _joy_button(JOY_L3))).is_true()
 
@@ -379,3 +380,18 @@ func test_tap_in_play_area_synthesizes_jump_pulse() -> void:
 	_controls._input(release)
 	assert_int(_controls._tap_index).is_equal(-1) # tap resuelto (salto o descartado)
 	_free_rig()
+
+func test_only_active_joypad_events_change_the_selected_device() -> void:
+	var provider = auto_free(InputProviderScript.new())
+	var event := InputEventJoypadMotion.new()
+	event.device = 1
+	event.axis_value = 0.8
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(1)
+	event.device = 0
+	event.axis_value = 0.05
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(1)
+	event.axis_value = -0.8
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(0)

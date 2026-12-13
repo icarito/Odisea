@@ -10,7 +10,7 @@ extends Node
 
 const EPSILON := 1e-6
 const DEFAULT_DEADZONE := 0.25
-const DEFAULT_KEY_SCANCODE := KEY_SHIFT
+const DEFAULT_KEY_SCANCODE := KEY_SPACE
 
 export(float) var deadzone := DEFAULT_DEADZONE
 export(int) var keyboard_thruster_scancode := DEFAULT_KEY_SCANCODE
@@ -92,7 +92,7 @@ func read_left_trigger() -> float:
 	return value
 
 func read_keyboard_pressed() -> bool:
-	# FD-325: `thruster_boost` (Shift / control táctil) es la acción oficial; el botón
+	# FD-325: `thruster_boost` (Espacio / control táctil) es la acción oficial; el botón
 	# táctil IMPULSO la sintetiza con Input.action_press, así que este camino cubre touch y
 	# teclado sin distinguir la fuente.
 	if InputMap.has_action("thruster_boost") and Input.is_action_pressed("thruster_boost"):

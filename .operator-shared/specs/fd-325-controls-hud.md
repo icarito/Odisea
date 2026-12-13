@@ -9,7 +9,7 @@ cambia aquí primero y luego en el código. Diseño, decisiones y grafo completo
 | Acción | Semántica | Eventos | Leída por |
 |--------|-----------|---------|-----------|
 | `rope_grapple` | Cuerda (enganchar / mantener) | `KEY_G`, click derecho, `JOY_R2` (botón 7), `JOY_ANALOG_R2` (eje 7) | `SpinRopeInputV2` / `ArkRunControlsFeedback` |
-| `thruster_boost` | Propulsor (Δv) | `KEY_SHIFT`, control táctil | `ArkRunThrusterInput` |
+| `thruster_boost` | Propulsor (Δv) | `KEY_SPACE`, control táctil | `ArkRunThrusterInput` |
 | `nav_assist` | Autonavegador (mantener) | `TAB` (+ `SLOT R1` en el Ark-Run) | `InputProviderV2` / overlay |
 | `hud_mode` | Abrir Modo HUD (radial 4 slots) | `X` / `Y` gamepad / click derecho | `SuitOS._input` |
 | `slot_1..slot_4` | Slots del HUD (solo gameplay: L1/R1; en HUD: los 4) | teclas `1..4` + hombros | `InputProviderV2` |
@@ -29,7 +29,8 @@ El gancho sostenido viaja en `InputDataV2.rope_grapple`.
 | Roll / freno | **L3/R3** / ambos | `Q/E` o `J/K` / ambos |
 | Subir en vuelo / saltar en suelo | **A** (btn 0) | `Espacio` |
 | Bajar en vuelo | **B** (btn 1) | `C` |
-| Propulsor / turbo | Control táctil | `Shift` |
+| Propulsor en vuelo | Control táctil | `Espacio` |
+| Correr en suelo | Deflexión del stick izquierdo | `Shift` |
 | Reiniciar último aro | **L1** (btn 4) | `Backspace` |
 | Reiniciar corrida | **R1** (btn 5) | `F5` |
 
@@ -152,7 +153,7 @@ Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-32
 
 ### 10.2 Correcciones de conflicto (obligatorias)
 
-- `run` **no** comparte `Shift` con `thruster_boost` (Shift quedó solo en el propulsor; `run` = L3).
+- `run` **no** comparte `Shift` con `thruster_boost` (Espacio activa el propulsor en vuelo; Shift y L3 activan `run`).
 - Roll izquierdo/derecho usa Q/E, J/K y L3/R3. Los dos sentidos juntos frenan.
 - A salta en suelo y sube en vuelo. B baja en vuelo.
 - LT recoge y RT engancha. El reel, el gancho y el propulsor viajan en

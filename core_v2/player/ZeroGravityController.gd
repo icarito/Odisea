@@ -117,7 +117,7 @@ static func rotate_view(view: Basis, yaw_delta: float, pitch_delta: float, roll:
 
 static func flight_direction(view: Basis, input: InputDataV2) -> Vector3:
 	var direction: Vector3 = view.x * input.move_vec.x + view.z * input.move_vec.y
-	direction += view.y * (int(input.jump) - int(input.crouch))
+	direction += view.y * (int(input.jump and not input.thruster_boost) - int(input.crouch))
 	return direction.normalized() if direction.length_squared() > 1.0 else direction
 
 func step_zero_g(dt: float, input: InputDataV2) -> void:
@@ -189,6 +189,8 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 	if input:
 		var view: Basis = _camera.global_transform.basis if is_instance_valid(_camera) else _camera_rig.global_transform.basis
 		move_dir = flight_direction(view, input)
+		if input.thruster_boost and not input.crouch:
+			move_dir = (move_dir - view.z * 2.0).normalized() * 2.0
 		has_movement = move_dir.length_squared() > 0.01
 
 	# Mesh follows the desired movement direction only when moving

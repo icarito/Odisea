@@ -125,7 +125,8 @@ giraba el yaw por *tank-yaw* + auto-align).
 | `A` / `D` (`move_vec.x`) | **Strafe** lateral rel. a cámara (NO gira) | **igual** |
 | Ratón / stick derecho | Yaw/pitch (mirar/orientar) | **igual** |
 | `Q` / `E` o `J` / `K` / L3 y R3 | Roll (ambos frenan) | **igual** |
-| `Espacio` / A | **Subir** (+up) | **igual** (no suelta cuerda) |
+| A | **Subir** (+up) | **igual** (no suelta cuerda) |
+| `Espacio` | Propulsión hacia la vista en vuelo | **igual** |
 | `C` / B | **Bajar** (−up) | **igual** |
 | `sprint` | ×2 velocidad (`sprint_multiplier`) | **igual** |
 
@@ -142,4 +143,4 @@ giraba el yaw por *tank-yaw* + auto-align).
   `max_len`). El reel va por `InputDataV2.reel_dir` (grabado en el replay/fantasma).
 - **Clic derecho = sólo gancho**: `interact` se anula en vuelo.
 - **Resaltado** del perno objetivo (anillo tenue) antes de enganchar.
-- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · Q/E · Space/C · G); se ocultan al primer movimiento o ~6 s.
+- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · Q/E · Space · C · G); se ocultan al primer movimiento o ~6 s.

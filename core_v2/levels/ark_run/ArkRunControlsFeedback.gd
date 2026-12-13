@@ -35,7 +35,7 @@ func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 	_t += dt
 	var frame = _frame_input(pilot)
 	var boost_pressed: bool = frame != null and frame.thruster_boost \
-		and not frame.jump and not frame.crouch and not frame.roll_left and not frame.roll_right
+		and not frame.crouch and not frame.roll_left and not frame.roll_right
 	var rope_pressed: bool = bool(frame.rope_grapple) if frame != null else \
 		(slice.rope_input != null and slice.rope_input.is_trigger_pressed())
 	# reel_dir < 0 = recoger (LT analógico proporcional / rueda arriba), > 0 = alargar.
@@ -58,8 +58,6 @@ func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 	thrusting = boost_pressed and not attached and physics != null \
 		and not bool(physics._was_grounded) and slice.explosion.launched
 	var thrust_dir: Vector3 = thrust_direction(pilot)
-	if thrusting:
-		ThrusterScript.apply(physics, dt, thrust_dir, 1.0, true)
 	_refresh_rope_state(pilot, pos)
 	return {"thrusting": thrusting, "thrust_dir": thrust_dir, "reeling": rope_reeling,
 		"attached": attached}

@@ -120,20 +120,20 @@ func sprint_modifier_held() -> bool:
 # devolvemos -1 y los ejes leen 0.
 var _primary_joypad := -1
 
+func note_joy_event(event: InputEvent) -> void:
+	if (event is InputEventJoypadButton and event.pressed) \
+			or (event is InputEventJoypadMotion and abs(event.axis_value) > JOY_DEADZONE):
+		_primary_joypad = event.device
+
 func _primary_joy() -> int:
-	var pads := Input.get_connected_joypads()
-	if pads.empty():
-		_primary_joypad = -1
-	elif not pads.has(_primary_joypad):
-		_primary_joypad = pads[0]
-	return _primary_joypad
+	return _primary_joypad if Input.get_connected_joypads().has(_primary_joypad) else -1
 
 func _joy_axis(axis: int) -> float:
 	var d := _primary_joy()
 	return Input.get_joy_axis(d, axis) if d >= 0 else 0.0
 
 # Gatillo izquierdo (LT) crudo 0..1 en cualquier mando conectado, con deadzone. Es el reel de
-# cuerda (retrae) por FD-325 B: LT ya no es propulsor (migró a B/Shift/Q). Eje 4 = LT; botón
+# cuerda (retrae). Eje 4 = LT; botón
 # 6 = L2 digital.
 func _left_trigger_axis() -> float:
 	var value: float = 0.0

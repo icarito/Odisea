@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=2]
+
+[ext_resource path="res://core_v2/levels/flight_lab/FlightWheel.gd" type="Script" id=1]
+[ext_resource path="res://core_v2/actors/Pilot_v2.tscn" type="PackedScene" id=2]
+
+[node name="FlightWheel" type="Spatial"]
+script = ExtResource( 1 )
+
+[node name="Pilot" parent="." instance=ExtResource( 2 )]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+
+[node name="KeyLight" type="DirectionalLight" parent="."]
+rotation_degrees = Vector3( -35, -28, 0 )
+light_energy = 1.3

@@ -314,3 +314,31 @@ func test_axis_crossing_preserves_view_and_replays_from_a_snapshot() -> void:
 		pilot.step(DT, replay_frame)
 	assert_vector3(pilot.global_transform.origin).is_equal_approx(final_position, Vector3.ONE * 0.0001)
 	assert_vector3(pilot.velocity).is_equal_approx(final_velocity, Vector3.ONE * 0.0001)
+
+func test_space_jumps_once_from_ground_then_boosts_in_flight() -> void:
+	var floor_body := StaticBody.new()
+	var floor_shape := CollisionShape.new()
+	var box := BoxShape.new()
+	box.extents = Vector3(1, 10, 10)
+	floor_shape.shape = box
+	floor_body.add_child(floor_shape)
+	floor_body.translation = Vector3(101, 0, 0)
+	add_child(auto_free(floor_body))
+	var pilot = auto_free(PilotScene.instance())
+	add_child(pilot)
+	pilot.set_physics_process(false)
+	pilot.set_spin_real_enabled(true)
+	var up := Vector3.LEFT
+	pilot.global_transform = Transform(Basis(Vector3.UP, up, Vector3.BACK), Vector3(99.99, 0, 0))
+	var spin = pilot.get_spin_physics()
+	spin.flight_controls_enabled = true
+	yield(get_tree(), "physics_frame")
+	var frame := InputDataV2.new()
+	frame.jump = true
+	frame.thruster_boost = true
+	var budget: float = spin.spin_thruster_dv_remaining
+	pilot.step(DT, frame)
+	assert_float(pilot.velocity.dot(up)).is_greater(1.0)
+	assert_float(spin.spin_thruster_dv_remaining).is_equal(budget)
+	pilot.step(DT, frame)
+	assert_float(spin.spin_thruster_dv_remaining).is_less(budget)

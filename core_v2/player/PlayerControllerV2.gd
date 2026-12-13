@@ -2716,6 +2716,8 @@ func _on_window_size_changed() -> void:
 		_ignore_next_mouse_motion = true
 
 func _input(event):
+	if input_provider != null:
+		input_provider.note_joy_event(event)
 	var session_recording = false
 	if not _sm_input_buscado:
 		_sm_input_buscado = true
