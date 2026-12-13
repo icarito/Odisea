@@ -355,7 +355,7 @@ func _update_touch_state(data: Dictionary) -> void:
 		ready = bool(best.get("hit", false)) \
 			and _presenter.anchor_in_viewport(best.get("anchor_position", Vector3.ZERO), _presenter.camera())
 	mobile_ui.update_spin_touch_state({
-		"dv_ratio": float(data.get("dv", 0.0)), "rope_attached": attached,
+		"dv_ratio": float(data.get("dv", 0.0)), "rope_attached": attached, "dedicated_reel": true,
 		"anchor_ready": ready, "anchor_distance": float(data.get("rope_distance", 0.0)),
 	})
 

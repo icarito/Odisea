@@ -28,11 +28,59 @@ func test_rope_grapple_is_rt_and_thruster_avoids_b_and_lt() -> void:
 	assert_bool(_has_event("crouch", b_btn)).is_true()
 	assert_bool(_has_event("thruster_boost", b_btn)).is_false()
 	var lt_axis := InputEventJoypadMotion.new()
-	lt_axis.axis = 4; lt_axis.axis_value = 1.0
+	lt_axis.axis = JOY_ANALOG_L2; lt_axis.axis_value = 1.0
 	assert_bool(_has_event("thruster_boost", lt_axis)).override_failure_message("LT ya NO es propulsor").is_false()
 	var lt_btn := InputEventJoypadButton.new()
 	lt_btn.button_index = 6
 	assert_bool(_has_event("thruster_boost", lt_btn)).override_failure_message("LT (btn 6) ya NO es propulsor").is_false()
+
+func test_rt_axis_and_button_reach_provider_from_another_device() -> void:
+	var provider = ProviderScript.new()
+	var axis := InputEventJoypadMotion.new()
+	axis.device = 3
+	axis.axis = JOY_ANALOG_R2
+	axis.axis_value = 0.75
+	_send(axis)
+	assert_bool(provider.get_input().rope_grapple).is_true()
+	axis.axis_value = 0.0
+	_send(axis)
+	assert_bool(provider.get_input().rope_grapple).is_false()
+
+	var button := InputEventJoypadButton.new()
+	button.device = 3
+	button.button_index = JOY_R2
+	button.pressed = true
+	_send(button)
+	assert_bool(provider.get_input().rope_grapple).is_true()
+	button.pressed = false
+	_send(button)
+	assert_bool(provider.get_input().rope_grapple).is_false()
+
+func test_lt_axis_reaches_frame_proportionally_with_digital_fallback() -> void:
+	var provider = ProviderScript.new()
+	Input.joy_connection_changed(3, true, "FD-325 test pad", "")
+	var axis := InputEventJoypadMotion.new()
+	axis.device = 3
+	axis.axis = JOY_ANALOG_L2
+	var button := InputEventJoypadButton.new()
+	button.device = 3
+	button.button_index = JOY_L2
+	button.pressed = true
+	for value in [0.3, 0.8]:
+		axis.axis_value = value
+		_send(axis)
+		assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-value, 1e-6)
+	_send(button)
+	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-0.8, 1e-6)
+	axis.axis_value = 0.0
+	_send(axis)
+	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-1.0, 1e-6)
+	Input.joy_connection_changed(3, false, "", "")
+	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(0.0, 1e-6)
+
+func _send(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 func test_rope_grapple_and_reel_dir_serialize_and_roundtrip() -> void:
 	var d = InputData.new()
