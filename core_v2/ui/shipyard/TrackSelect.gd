@@ -71,14 +71,14 @@ func _build_ui() -> void:
 	margin.name = "Margin"
 	margin.anchor_right = 1.0
 	margin.anchor_bottom = 1.0
-	margin.add_constant_override("margin_left", 64)
-	margin.add_constant_override("margin_right", 64)
-	margin.add_constant_override("margin_top", 48)
-	margin.add_constant_override("margin_bottom", 48)
+	margin.add_constant_override("margin_left", 28)
+	margin.add_constant_override("margin_right", 28)
+	margin.add_constant_override("margin_top", 20)
+	margin.add_constant_override("margin_bottom", 18)
 	add_child(margin)
 
 	var root_box := VBoxContainer.new()
-	root_box.add_constant_override("separation", 22)
+	root_box.add_constant_override("separation", 12)
 	margin.add_child(root_box)
 
 	_title = _label("SELECCIÓN DE PISTA", HEADING_FONT, ACCENT)
@@ -87,7 +87,7 @@ func _build_ui() -> void:
 	# Lista de 5 slots.
 	var slots_row := HBoxContainer.new()
 	slots_row.name = "Slots"
-	slots_row.add_constant_override("separation", 18)
+	slots_row.add_constant_override("separation", 12)
 	root_box.add_child(slots_row)
 	for slot in _slots:
 		var button := _make_slot_button(slot)
@@ -98,7 +98,7 @@ func _build_ui() -> void:
 	root_box.add_child(suit_title)
 	var suits_row := HBoxContainer.new()
 	suits_row.name = "Suits"
-	suits_row.add_constant_override("separation", 14)
+	suits_row.add_constant_override("separation", 10)
 	root_box.add_child(suits_row)
 	for suit in _suits:
 		var button := _make_suit_button(suit)
@@ -107,15 +107,13 @@ func _build_ui() -> void:
 
 	_detail = _label("", BODY_FONT, DIM)
 	_detail.name = "Detail"
+	_detail.autowrap = true
+	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_box.add_child(_detail)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_box.add_child(spacer)
 
 	var actions := HBoxContainer.new()
 	actions.name = "Actions"
-	actions.add_constant_override("separation", 16)
+	actions.add_constant_override("separation", 14)
 	root_box.add_child(actions)
 	_start_button = _make_action("CORRER", "_on_start")
 	actions.add_child(_start_button)
@@ -129,7 +127,7 @@ func slot_buttons_add(parent: Control, button: Button) -> void:
 func _make_slot_button(slot: Dictionary) -> Button:
 	var button := Button.new()
 	button.name = "Slot%d" % int(slot["slot"])
-	button.rect_min_size = Vector2(180, 150)
+	button.rect_min_size = Vector2(132, 108)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_ALL
@@ -141,7 +139,7 @@ func _make_slot_button(slot: Dictionary) -> Button:
 func _make_suit_button(suit) -> Button:
 	var button := Button.new()
 	button.name = "Suit_%s" % String(suit.id)
-	button.rect_min_size = Vector2(150, 54)
+	button.rect_min_size = Vector2(132, 44)
 	button.toggle_mode = true
 	button.connect("pressed", self, "_on_suit_pressed", [String(suit.id)])
 	return button
@@ -149,7 +147,7 @@ func _make_suit_button(suit) -> Button:
 func _make_action(text: String, method: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.rect_min_size = Vector2(160, 48)
+	button.rect_min_size = Vector2(132, 38)
 	button.connect("pressed", self, method)
 	return button
 
