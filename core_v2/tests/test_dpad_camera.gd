@@ -39,3 +39,13 @@ func test_right_stick_up_tilts_camera_up_not_inverted() -> void:
 	Input.action_release("camera_up")
 	assert_float(pad.mouse_delta.y).is_greater(0.0)
 	assert_float(sign(up.y)).is_equal(sign(pad.mouse_delta.y))
+
+func test_right_stick_response_is_continuous_and_progressive() -> void:
+	var deadzone: float = InputProviderScript.JOY_DEADZONE
+	assert_vector2(InputProviderScript.right_stick_response(Vector2(deadzone, 0.0))).is_equal(Vector2.ZERO)
+	var near: Vector2 = InputProviderScript.right_stick_response(Vector2(deadzone + 0.01, 0.0))
+	assert_float(near.x).is_greater(0.0)
+	assert_float(near.x).is_less(0.015)
+	var midpoint: float = lerp(deadzone, 1.0, 0.5)
+	assert_float(InputProviderScript.right_stick_response(Vector2(midpoint, 0.0)).x).is_equal_approx(0.3375, 1e-5)
+	assert_vector2(InputProviderScript.right_stick_response(Vector2.RIGHT)).is_equal(Vector2.RIGHT)

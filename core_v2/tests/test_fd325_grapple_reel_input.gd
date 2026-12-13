@@ -95,3 +95,42 @@ func test_reel_is_proportional_to_trigger() -> void:
 	assert_float(soft_short).override_failure_message("el gatillo suave recoge algo").is_greater(0.0)
 	assert_float(soft_short).override_failure_message("30% recoge menos que 100%").is_less(full_short)
 	rope_in.free()
+
+class ReelPilot extends Spatial:
+	var velocity := Vector3.ZERO
+
+func test_rt_attaches_without_shortening_or_kick_and_release_of_lt_freezes_length() -> void:
+	var pilot := ReelPilot.new()
+	add_child(auto_free(pilot))
+	var rope := RopeInputScript.new()
+	add_child(auto_free(rope))
+	var anchor := Vector3(0, 0, -20)
+	pilot.velocity = Vector3.RIGHT * 3.0
+	var attached: Dictionary = rope.step(pilot, [anchor], Vector3.FORWARD, true, DT)
+	assert_bool(attached["attached"]).is_true()
+	assert_bool(attached["taut"]).is_false()
+	assert_float(attached["length"]).is_equal_approx(20.0, 1e-5)
+	assert_vector3(pilot.velocity).is_equal(Vector3.RIGHT * 3.0)
+
+	var partial: Dictionary = rope.step(pilot, [anchor], Vector3.FORWARD, true, DT,
+		false, true, false, false, -0.5)
+	assert_float(partial["length"]).is_equal_approx(19.95, 1e-5)
+	assert_float(-pilot.velocity.z).is_equal_approx(0.06875, 1e-5)
+	var full: Dictionary = rope.step(pilot, [anchor], Vector3.FORWARD, true, DT,
+		false, true, false, false, -1.0)
+	assert_float(full["length"]).is_equal_approx(19.85, 1e-5)
+	assert_float(-pilot.velocity.z).is_equal_approx(0.20625, 1e-5)
+
+	var held: Dictionary = rope.step(pilot, [anchor], Vector3.FORWARD, true, DT)
+	assert_bool(held["reeling"]).is_false()
+	assert_float(held["length"]).is_equal_approx(19.85, 1e-5)
+	assert_float(pilot.velocity.x).is_equal_approx(3.0, 1e-5)
+
+func test_lt_resolves_idle_partial_full_and_digital_without_overriding_analog() -> void:
+	var deadzone: float = ProviderScript.JOY_DEADZONE
+	var midpoint: float = (deadzone + 1.0) * 0.5
+	assert_float(ProviderScript.reel_trigger_strength(0.0, false)).is_equal(0.0)
+	assert_float(ProviderScript.reel_trigger_strength(deadzone * 0.5, false)).is_equal(0.0)
+	assert_float(ProviderScript.reel_trigger_strength(midpoint, true)).is_equal_approx(0.5, 1e-6)
+	assert_float(ProviderScript.reel_trigger_strength(1.0, true)).is_equal(1.0)
+	assert_float(ProviderScript.reel_trigger_strength(0.0, true)).is_equal(1.0)

@@ -170,11 +170,16 @@ static func reel_velocity(
 	reel_speed: float = REEL_SPEED, reel_accel: float = REEL_ACCEL,
 	min_length: float = REEL_MIN_LENGTH
 ) -> Dictionary:
-	var shortened: Dictionary = reel_in(pos, vel, anchor, rope_length, dt, reel_speed, reel_accel, min_length)
-	return {
-		"velocity": shortened["velocity"], "length": shortened["length"],
-		"reeling": true, "taut": bool(shortened["taut"]),
-	}
+	var delta: Vector3 = anchor - pos
+	var distance: float = delta.length()
+	var step: float = max(dt, 0.0)
+	var target_length: float = max(min(rope_length, min_length), rope_length - reel_speed * step)
+	var taut: bool = distance >= target_length
+	if taut and distance > EPSILON and reel_speed > 0.0:
+		var direction: Vector3 = delta / distance
+		var increment: float = clamp(reel_speed - vel.dot(direction), 0.0, reel_accel * step)
+		vel += direction * increment
+	return {"velocity": vel, "length": target_length, "reeling": reel_speed > 0.0, "taut": taut}
 
 # Variante SOLO-VELOCIDAD del clamp radial de cuerda: si la cuerda está tensa elimina la
 # componente radial saliente y, si el jugador quedó más lejos que la longitud, añade un
@@ -188,7 +193,8 @@ static func swing_velocity(
 	var distance: float = pos.distance_to(anchor)
 	if pull_accel > 0.0 and dt > 0.0 and rope_length > 0.0 and distance > rope_length:
 		var inward: Vector3 = (anchor - pos).normalized()
-		velocity += inward * pull_accel * dt
+		var stretch_factor: float = clamp(distance - rope_length, 0.0, 1.0)
+		velocity += inward * pull_accel * stretch_factor * dt
 	return {
 		"velocity": velocity, "taut": bool(constrained["taut"]),
 		"tension_dir": constrained["tension_dir"],

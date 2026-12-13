@@ -9,10 +9,8 @@ class_name SpinRopeInputV2
 const RopeScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
 const ROPE_KEY := KEY_G
 const EPSILON := 1e-6
-# Tirón y suavizado de reenganche: impulso hacia el anclaje + empujón vertical si estaba
-# en suelo, para despegar sin teletransporte. El vault del salto añade impulso hacia up.
-const ATTACH_PULL_SPEED := 8.0
-const ATTACH_LIFT_SPEED := 5.5
+const REEL_SPEED_SCALE := 1.0 / 6.0
+const REEL_ACCEL_SCALE := 0.15
 const VAULT_SPEED := 4.0
 const SWING_PULL_ACCEL := 12.0
 
@@ -33,7 +31,6 @@ var _pilot: Node = null
 var _anchors: Array = []
 var _rope = null
 var _aim_override := Vector3.ZERO
-var _lifted := false
 var _prev_trigger_pressed := false
 
 func _ready() -> void:
@@ -86,7 +83,6 @@ func step(
 	# (+sim_up) para impulsarse. Vale para cualquier dispositivo (no sólo touch).
 	if jump_pressed and rope.is_attached():
 		rope.detach()
-		_lifted = false
 		_apply_vault(pilot)
 		result["released"] = true
 		return result
@@ -110,10 +106,10 @@ func step(
 			result["length"] = rope.attach(best["anchor_position"], position)
 			result["attached"] = true
 			result["anchor"] = best["anchor_position"]
-			_apply_attach_tug(pilot, best["anchor_position"], position)
+			if not reel_pressed and abs(reel_dir) <= EPSILON:
+				return result
 	elif not intent and rope.is_attached():
 		rope.detach()
-		_lifted = false
 		result["released"] = true
 	if rope.is_attached():
 		result["attached"] = true
@@ -124,7 +120,7 @@ func step(
 		if reel_pressed or abs(reel_dir) > EPSILON:
 			# FD-325 B: proporcional al gatillo. `reel_pressed` (rueda/botón) recoge a tope;
 			# `reel_dir` analógico (LT 0..1) escala la velocidad por |reel_dir| acotado a 1.
-			var reel_scale: float = 1.0 if reel_pressed else clamp(abs(reel_dir), 0.05, 1.0)
+			var reel_scale: float = 1.0 if reel_pressed else clamp(abs(reel_dir), 0.0, 1.0)
 			if reel_dir > 0.0:
 				# Alargar: sólo sube la longitud (respeta reel_speed del traje), sin cambiar
 				# la velocidad. Acotado a max_len.
@@ -148,23 +144,7 @@ func step(
 				SWING_PULL_ACCEL, dt)
 			_write_velocity(pilot, swung["velocity"])
 			result["taut"] = bool(swung["taut"])
-			_lifted = false
 	return result
-
-# Tirón de enganche: 8 m/s al anclaje; si estaba en suelo, despega +5.5 m/s en sim_up.
-func _apply_attach_tug(pilot, anchor_pos: Vector3, position: Vector3) -> void:
-	if not ("velocity" in pilot):
-		return
-	var toward: Vector3 = anchor_pos - position
-	if toward.length_squared() > EPSILON:
-		pilot.velocity += toward.normalized() * ATTACH_PULL_SPEED
-	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
-	var grounded: bool = bool(physics._was_grounded) if physics != null else false
-	if grounded or (pilot.has_method("is_on_floor") and pilot.is_on_floor()):
-		if pilot.has_method("get_sim_up"):
-			pilot.velocity += pilot.get_sim_up().normalized() * ATTACH_LIFT_SPEED
-		if physics != null:
-			physics._was_grounded = false
 
 # Vault del salto con cuerda: impulso hacia sim_up (el momento previo se conserva).
 func _apply_vault(pilot) -> void:
@@ -218,13 +198,11 @@ func _ensure_rope():
 # de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0). `scale` (0..1) hace el reel
 # proporcional al gatillo analógico (LT): multiplica velocidad y aceleración de recogida.
 func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float, scale: float = 1.0) -> Dictionary:
-	var k: float = clamp(scale, 0.05, 1.0)
-	if reel_speed > 0.0 or reel_accel > 0.0:
-		var speed: float = (reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED) * k
-		var accel: float = (reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL) * k
-		return RopeScript.reel_velocity(pos, vel, anchor, length, dt, speed, accel)
+	var strength: float = clamp(scale, 0.0, 1.0)
+	var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
+	var accel: float = reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL
 	return RopeScript.reel_velocity(pos, vel, anchor, length, dt,
-		RopeScript.REEL_SPEED * k, RopeScript.REEL_ACCEL * k)
+		speed * REEL_SPEED_SCALE * strength, accel * REEL_ACCEL_SCALE * strength)
 
 func _resolve_aim() -> Vector3:
 	if _aim_override.length_squared() > EPSILON:

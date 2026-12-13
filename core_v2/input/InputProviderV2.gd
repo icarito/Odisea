@@ -33,6 +33,7 @@ var joy_move_sensitivity := 1.0
 var hardware_look_sensitivity := 1.0
 var touch_camera_sensitivity := 0.003
 const JOY_DEADZONE := 0.2
+const RIGHT_STICK_LOOK_GAIN := 0.5
 const DIGITAL_ZOOM_SENSITIVITY := 0.1
 
 # D-pad: aceleracion progresiva hasta un tope. La rampa avanza por tick consumido
@@ -132,16 +133,19 @@ func _joy_axis(axis: int) -> float:
 	var d := _primary_joy()
 	return Input.get_joy_axis(d, axis) if d >= 0 else 0.0
 
-# Gatillo izquierdo (LT) crudo 0..1 en cualquier mando conectado, con deadzone. Es el reel de
-# cuerda (retrae). Eje 4 = LT; botón
-# 6 = L2 digital.
+# SDL/Godot normaliza los gatillos en ejes propios. El botón digital es
+# respaldo; un driver que emite eje y botón juntos conserva la proporción.
+static func reel_trigger_strength(axis_value: float, digital_pressed: bool) -> float:
+	if axis_value > JOY_DEADZONE:
+		return clamp((axis_value - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
+	return 1.0 if digital_pressed and axis_value <= 0.0 else 0.0
+
 func _left_trigger_axis() -> float:
-	var value: float = 0.0
-	for device in Input.get_connected_joypads():
-		value = max(value, Input.get_joy_axis(device, JOY_ANALOG_L2))
-		if Input.is_joy_button_pressed(device, JOY_L2):
-			value = 1.0
-	return value if value >= JOY_DEADZONE else 0.0
+	var device := _primary_joy()
+	if device < 0:
+		return 0.0
+	return reel_trigger_strength(Input.get_joy_axis(device, JOY_ANALOG_L2),
+		Input.is_joy_button_pressed(device, JOY_L2))
 
 func _init() -> void:
 	pass
@@ -312,6 +316,13 @@ func _q(v):
 # la preferencia invert_y NO se aplica aqui (la aplica una sola vez `axis_inv` al final).
 static func look_delta_from_joy(joy_x: float, joy_y: float) -> Vector2:
 	return Vector2(joy_x, -joy_y)
+
+static func right_stick_response(stick: Vector2) -> Vector2:
+	var raw: float = stick.length()
+	if raw <= JOY_DEADZONE + 0.000001:
+		return Vector2.ZERO
+	var magnitude: float = clamp((raw - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
+	return stick.normalized() * magnitude * (0.35 + 0.65 * magnitude)
 
 func _apply_curve(v: Vector2, curve: Curve) -> Vector2:
 	if not curve:
@@ -662,8 +673,8 @@ func _read_live_input() -> InputDataV2:
 		var joy_look_y = _joy_axis(JOY_AXIS_3)
 		var joy_look = look_delta_from_joy(joy_look_x, joy_look_y)
 		if joy_look.length() > JOY_DEADZONE:
-			joy_look = _apply_curve(joy_look, camera_response_curve)
-			mouse_d += joy_look * joy_look_sensitivity
+			joy_look = _apply_curve(right_stick_response(joy_look), camera_response_curve)
+			mouse_d += joy_look * joy_look_sensitivity * RIGHT_STICK_LOOK_GAIN
 
 		# --- D-PAD CAMERA (Digital) ---
 		# En juego el D-pad es camara (izq/der gira, arriba/abajo inclina; +Y es arriba, como el

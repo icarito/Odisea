@@ -40,9 +40,6 @@ func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 		(slice.rope_input != null and slice.rope_input.is_trigger_pressed())
 	# reel_dir < 0 = recoger (LT analógico proporcional / rueda arriba), > 0 = alargar.
 	var reel_dir: float = float(frame.reel_dir) if frame != null else 0.0
-	if frame == null and rope_pressed and slice.thruster_input != null \
-			and slice.thruster_input.read_left_trigger() >= float(slice.thruster_input.deadzone):
-		reel_dir = -float(slice.thruster_input.read_left_trigger())
 	# FD-325 polish: el `_physics_process` del rope input está apagado y el step real vive
 	# aquí. El aim es el rayo central exacto de la cámara (igual que el crosshair) y los
 	# anclajes pasan el filtro de línea de visión antes de elegir el más centrado.

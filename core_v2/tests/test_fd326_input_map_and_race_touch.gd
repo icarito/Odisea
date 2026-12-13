@@ -114,9 +114,9 @@ func test_shared_shift_no_longer_double_maps_run() -> void:
 func test_rope_does_not_steal_roll_leaning() -> void:
 	# Q/E y L3/R3 son roll. El gancho de teclado usa G.
 	assert_bool(_has_event("zero_g_roll_right", _key(KEY_E))).is_true()
-	assert_bool(_has_event("zero_g_roll_right", _joy_button(JOY_R3))).is_true()
+	assert_bool(_has_event("zero_g_roll_right", _joy_button(JOY_L3))).is_true()
 	assert_bool(_has_event("zero_g_roll_left", _key(KEY_Q))).is_true()
-	assert_bool(_has_event("zero_g_roll_left", _joy_button(JOY_L3))).is_true()
+	assert_bool(_has_event("zero_g_roll_left", _joy_button(JOY_R3))).is_true()
 	assert_bool(_has_event("jump", _joy_button(JOY_BUTTON_0))).is_true()
 	assert_bool(_has_event("crouch", _joy_button(JOY_BUTTON_0))).is_false()
 	assert_bool(_has_event("zero_g_roll_left", _key(KEY_J))).is_true()
