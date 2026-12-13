@@ -169,8 +169,14 @@ func _exit_tree() -> void:
 		suit_os.shoulder_slots_suppressed = _saved_shoulder_suppressed
 	var mobile_ui = get_node_or_null("/root/MobileUIManager")
 	if mobile_ui != null and mobile_ui.has_method("set_spin_controls_active"):
+		# El layout se repone APARTE: set_spin_controls_active(active=false, layout) ignora
+		# el layout (solo lo escribe con active=true), asi que pasar "default" al salir dejaba
+		# _race_touch_layout=true y Ark Run heredaba el esquema de carrera. Primero el layout
+		# explicito, despues el flag de activo.
 		var previous_layout: String = "race_touch" if _saved_race_touch else "default"
-		mobile_ui.set_spin_controls_active(_saved_spin_controls_active, previous_layout)
+		if mobile_ui.has_method("set_race_touch_layout"):
+			mobile_ui.set_race_touch_layout(previous_layout)
+		mobile_ui.set_spin_controls_active(_saved_spin_controls_active)
 	var world = get_node_or_null("/root/GravityWorld")
 	if world != null and _gravity_forced and _prev_gravity_mode >= 0:
 		world.set_gravity_mode(_prev_gravity_mode)

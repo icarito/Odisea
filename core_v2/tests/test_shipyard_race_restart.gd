@@ -74,8 +74,12 @@ func test_race_touch_scheme_active_on_enter_restored_on_exit() -> void:
 	var ui = get_node_or_null("/root/MobileUIManager")
 	if ui == null or not ui.has_method("set_spin_controls_active"):
 		return  # autoload ausente: nada que verificar
-	var was_active: bool = ui.is_spin_controls_active()
-	var was_race_touch: bool = ui.is_race_touch_layout()
+	# Partir de un estado CONOCIDO (inactivo, layout default) para que el test no pueda
+	# pasar por un flag que quedó prendido de otra prueba.
+	ui.set_race_touch_layout("default")
+	ui.set_spin_controls_active(false)
+	assert_bool(ui.is_spin_controls_active()).is_false()
+	assert_bool(ui.is_race_touch_layout()).is_false()
 	var scene = load(ScenePath).instance()
 	add_child(scene)
 	scene.set_physics_process(false)
@@ -83,6 +87,24 @@ func test_race_touch_scheme_active_on_enter_restored_on_exit() -> void:
 	assert_bool(ui.is_race_touch_layout()).is_true()
 	remove_child(scene)
 	scene.free()
-	# Al salir se repone el estado previo (cero suposiciones sobre el layout de la suite).
-	assert_bool(ui.is_spin_controls_active()).is_equal(was_active)
-	assert_bool(ui.is_race_touch_layout()).is_equal(was_race_touch)
+	# Al salir se repone exactamente el estado previo: inactivo y layout default (no
+	# race_touch, que es el bug que heredaba Ark Run).
+	assert_bool(ui.is_spin_controls_active()).is_false()
+	assert_bool(ui.is_race_touch_layout()).is_false()
+
+func test_restores_race_touch_when_previous_scene_used_it() -> void:
+	var ui = get_node_or_null("/root/MobileUIManager")
+	if ui == null or not ui.has_method("set_spin_controls_active"):
+		return
+	# Si la escena previa ya usaba race_touch activo, se repone igual.
+	ui.set_spin_controls_active(true, "race_touch")
+	var scene = load(ScenePath).instance()
+	add_child(scene)
+	scene.set_physics_process(false)
+	remove_child(scene)
+	scene.free()
+	assert_bool(ui.is_spin_controls_active()).is_true()
+	assert_bool(ui.is_race_touch_layout()).is_true()
+	# Limpieza para no filtrar estado a otras suites.
+	ui.set_race_touch_layout("default")
+	ui.set_spin_controls_active(false)
