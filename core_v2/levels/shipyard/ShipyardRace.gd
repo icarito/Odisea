@@ -189,7 +189,7 @@ func reset_to_start() -> void:
 	if rope_input != null:
 		rope_input.step(pilot, [], Vector3.FORWARD, false, FIXED_DT)
 	course.hide_next()
-	course.refresh(0, 0.0, track["hazards"])
+	course.refresh(-1, 0.0, track["hazards"])
 	_hazard_states = race.poll_hazards(track["hazards"], 0.0)
 
 # Motor de la simulación: llamar con dt fijo. Lo usa `_physics_process` y los tests.
@@ -376,9 +376,11 @@ func _hud_data() -> Dictionary:
 		dv_ratio = float(physics.spin_thruster_dv_remaining) / float(physics.spin_thruster_dv_max)
 	var hazard: String = String(_hazard_states.get(String(track["hazards"][0]["id"]), "vent")) \
 		if not track["hazards"].empty() else "vent"
-	return {"race": race, "ring_index": 1 if race != null and race.finished else ring_index + 1,
-		"ring_total": track["rings"].size(), "hazard_state": hazard, "dv_ratio": dv_ratio,
-		"finished": race != null and race.finished}
+	var finished: bool = race != null and race.finished
+	# Aro mostrado: 0 = salida (aun no el 1); 1..N el pendiente; N al terminar (todos hechos).
+	var shown_ring: int = track["rings"].size() if finished else ring_index + 1
+	return {"race": race, "ring_index": shown_ring, "ring_total": track["rings"].size(),
+		"hazard_state": hazard, "dv_ratio": dv_ratio, "finished": finished}
 
 # --- Consultas para tests y telemetría ---
 
@@ -396,6 +398,10 @@ func advance_until_fire(hazard_id: String, max_steps: int = 600) -> bool:
 			return true
 		tick(FIXED_DT)
 	return hazard_state(hazard_id) == "fire"
+
+# Fuerza un refresco de HUD con el estado actual (tests y capturas; no toca gameplay).
+func refresh_hud_now() -> void:
+	hud.refresh(_hud_data())
 
 # Reinicia y deja el pilot en el aro indicado, con ese aro como último alcanzado
 # (capturas y tests). El siguiente aro queda enfrente.

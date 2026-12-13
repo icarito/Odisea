@@ -179,10 +179,15 @@ func _on_plasma_entered(body: Node) -> void:
 
 # `ring_index`: último aro alcanzado (-1 = ninguno). `t`: tiempo de simulación acumulado.
 func refresh(ring_index: int, t: float, hazards: Array) -> void:
+	# `ring_index` es 0-based (-1 = aun en la salida, el siguiente es el aro 1). El numero
+	# del aro en la pista es 1-based: se compara sobre la posicion `index - 1`.
 	for entry in _rings:
-		var state: int = 0 if int(entry["index"]) <= ring_index + 1 else 2
-		if int(entry["index"]) <= ring_index:
-			state = 1
+		var pos: int = int(entry["index"]) - 1
+		var state: int = 2
+		if pos <= ring_index:
+			state = 1       # alcanzado
+		elif pos == ring_index + 1:
+			state = 0       # siguiente (brilla)
 		_apply_ring_state(entry, state)
 	for hazard in hazards:
 		_apply_hazard(hazard, t)
@@ -190,6 +195,8 @@ func refresh(ring_index: int, t: float, hazards: Array) -> void:
 func _apply_ring_state(entry: Dictionary, state: int) -> void:
 	var material: SpatialMaterial = entry["material"]
 	var label: Label3D = entry["node"].get_node("Number")
+	# Estado expuesto para capturas/tests: 0 siguiente, 1 alcanzado, 2 pendiente.
+	entry["node"].set_meta("state", state)
 	if state == 0: # siguiente
 		material.albedo_color = NEXT_RING
 		material.emission = NEXT_RING

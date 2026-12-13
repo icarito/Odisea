@@ -50,13 +50,18 @@ func refresh(data: Dictionary) -> void:
 	if best < INF:
 		text += "   ·  récord %.1f s" % best
 	_timer.text = text
-	_rings.text = "ARO %d / %d" % [int(data.get("ring_index", 0)), int(data.get("ring_total", 0))]
-	var hazard: String = String(data.get("hazard_state", "vent"))
-	var warn: String = "AMARILLO" if hazard == "fire" else "ámbar"
-	if hazard == "fire":
-		warn = "ROJO"
-	_status.text = "PLASMA: %s   ·  Δv %d%%" % [warn, int(round(float(data.get("dv_ratio", 0.0)) * 100.0))]
-	_status.add_color_override("font_color",
-		Color(1.0, 0.35, 0.2) if hazard == "fire" else Color(1.0, 0.68, 0.2))
+	var ring_total: int = int(data.get("ring_total", 0))
 	if bool(data.get("finished", false)):
-		_timer.text += "   ·  Backspace para repetir"
+		_rings.text = "META  ·  %d aros" % ring_total
+	elif int(data.get("ring_index", 0)) <= 0:
+		_rings.text = "A la salida  ·  ARO 1 / %d" % ring_total
+	else:
+		_rings.text = "ARO %d / %d" % [int(data.get("ring_index", 0)), ring_total]
+	# Lenguaje de peligro (shipyard-race.md §3): vent = ámbar, fire = rojo. El aviso ámbar
+	# previo al fuego lo da el propio plasma (shell pulsante) en el mundo; el HUD refleja
+	# el estado real del ciclo.
+	var firing: bool = String(data.get("hazard_state", "vent")) == "fire"
+	_status.text = "PLASMA: %s   ·  Δv %d%%" % ["ROJO" if firing else "ámbar",
+		int(round(float(data.get("dv_ratio", 0.0)) * 100.0))]
+	_status.add_color_override("font_color",
+		Color(1.0, 0.35, 0.2) if firing else Color(1.0, 0.68, 0.2))
