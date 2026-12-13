@@ -151,15 +151,18 @@ func _input(event):
 				pm.enter_passive_pause_menu_hidden()
 			get_tree().set_input_as_handled()
 
-# "Back" del menu: ui_cancel (Esc, back de Android, boton derecho) o el boton de cara Jump (B),
+# "Back" del menu: ui_cancel (Esc, back de Android, boton derecho) o el boton de cara B (btn 1),
 # que en las UI hace de volver. Select (JOY_SELECT) tambien es ui_cancel pero NO reanuda (alterna
-# el puntero) y el boton derecho solo suelta el mouse. "jump" es el boton B en project.godot y no
-# choca con ui_cancel ni con ui_accept.
+# el puntero) y el boton derecho solo suelta el mouse.
+# F1: el saltar del gameplay pasó a A (btn 0); B queda EXCLUSIVO de la UI como "volver", fijado
+# aquí por índice para no depender del mapeo de "jump" (que ya no es B).
+const BACK_BUTTON_INDEX := 1  # JOY_B
 func _is_back_event(event: InputEvent) -> bool:
 	if event is InputEventJoypadButton:
-		if (event as InputEventJoypadButton).button_index == JOY_SELECT:
+		var idx := (event as InputEventJoypadButton).button_index
+		if idx == JOY_SELECT:
 			return false
-		return event.is_action_pressed("ui_cancel") or event.is_action_pressed("jump")
+		return idx == BACK_BUTTON_INDEX or event.is_action_pressed("ui_cancel")
 	return event.is_action_pressed("ui_cancel") and not event is InputEventMouseButton
 
 # El panel del menu es el contenedor del titulo; fuera de su rect el clic es "afuera".
