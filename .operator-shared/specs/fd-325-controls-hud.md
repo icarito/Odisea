@@ -104,3 +104,44 @@ Constantes de índice (espejo de `SuitOS.ARK_RUN_*`): `HUD_TRIGGER_SLOTS = [2, 4
 
 Prohibidos para **todas** salvo su dueño: `WorldRotator.gd`, `CylinderRotator.gd`,
 formato `.oys`.
+
+## 10. F1 "Astillero orbital" — mapa por dispositivo y esquema táctil de carrera
+
+Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-325_...md` §9.
+
+### 10.1 Reinicios como acciones (nuevo)
+
+| Acción | Semántica | Eventos | Leída por |
+|--------|-----------|---------|-----------|
+| `restart_last_ring` | Reiniciar desde el último aro | `Backspace`, `L1` (btn 4) | `InputProviderV2.take_restart_intent()` |
+| `restart_total` | Reiniciar la corrida completa | `F5`, `R1` (btn 5) | `InputProviderV2.take_restart_intent()` |
+
+- Poleo de flanco en `InputProviderV2`; **nunca** en `InputDataV2` ni en el replay.
+  `consume_restart_last_ring()`, `consume_restart_total()`, `take_restart_intent()` (devuelve
+  `"total" | "last_ring" | ""`; el total gana si ambos están pendientes).
+- `ArkRunLiveLoop._poll_restart()` consume el intento; las teclas crudas quedan de respaldo.
+
+### 10.2 Correcciones de conflicto (obligatorias)
+
+- `run` **no** comparte `Shift` con `thruster_boost` (Shift quedó solo en el propulsor; `run` = L3).
+- `zero_g_roll_left/right` = `J`/`K` (antes `Q`/`E` pisaban propulsor/cuerda; `L` chocaba con `toggle_flashlight`, por eso `J`, no `L`).
+- `jump` en mando = `A` (btn 0); `B` libre (volver/pausa en UI).
+- Eje del gatillo = índices **4** (LT) y **7** (RT); no usar `JOY_ANALOG_L2/R2` como índice de eje.
+
+### 10.3 Touch de carrera (`race_touch`)
+
+- `MobileUIManager.set_spin_controls_active(true, "race_touch")` al entrar; reponer estado al salir.
+- Izquierda: joystick. Fondo: arrastre = cámara. Derecha (columna): CUERDA / PROPULSO grandes;
+  SALTO a la izquierda del propulsor. RESTART abajo-centro (touch-once → `restart_last_ring`).
+  Tap en área de juego = salto (pulso de un frame). `ActionButtons` (J/Crouch/HUD/Fuego) oculto.
+- `TouchActionButton.touch_once`: un tap = un pulso (aprieta y suelta en el acto).
+
+### 10.4 Lecciones de plataforma (verificadas en código)
+
+- Grab de puntero X11: `MobileUIManager` llama `InputProviderV2.release_stale_hardware_actions()`
+  al primer dedo (en `_input`, solo en `ScreenTouch` press, y en la transición de dedo de
+  `_process`). El sweep **salta** las acciones que un botón táctil mantiene explícitamente
+  (`touch_action_is_explicit`), así PROPULSOR/CUERDA/SALTO sostenidos con el dedo no se sueltan.
+- El tap-to-jump vive en `ArkRunTouchControls._input` (top-level, antes del HUD); consume el tap,
+  no el arrastre. `MobileUIManager._activate_touch` es idempotente cuando un control consumió el touch.
+- Android back (`ui_cancel`) sigue siendo pausa/volver.

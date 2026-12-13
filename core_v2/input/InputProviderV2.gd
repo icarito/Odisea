@@ -93,6 +93,20 @@ const INPUT_DEVICE_GAMEPAD := "gamepad"
 const INPUT_DEVICE_TOUCH := "touch"
 var last_input_device := INPUT_DEVICE_KEYBOARD
 var _device_action_cache := []
+# F1: flancos pendientes de los reinicios (nunca se serializan al replay).
+var restart_last_ring_held := false
+var restart_total_held := false
+var _restart_edge_last_ring := false
+var _restart_edge_total := false
+# Estado crudo del hardware en el tick anterior (para el flanco). Solo vive acá: no entra a
+# InputDataV2 ni al replay, así que la decisión de reiniciar jamás depende de él en un replay.
+var _restart_prev_ring := false
+var _restart_prev_total := false
+# F1: modificador de sprint (Shift, la L3 del pad) leído como estado y NO como acción: `run`
+# conserva su electrónica histórica (Sprint dedicado), mientras el mapa oficial pone el sprint en la
+# deflexión del stick (InputProviderV2 ya hace eso). Se expone para validar el contrato.
+func sprint_modifier_held() -> bool:
+	return _action_pressed("run")
 
 # El engine numera los pads en el orden en que los descubre y ese orden cambia
 # entre plataformas: en FRT/SDL un pad virtual (p. ej. el que crea un remapper de
@@ -142,6 +156,90 @@ static func touch_action_is_explicit(action_name: String) -> bool:
 	var mgr = loop.root.get_node_or_null("MobileUIManager")
 	return is_instance_valid(mgr) and mgr.has_method("is_touch_action_explicit") \
 		and mgr.is_touch_action_explicit(action_name)
+
+
+# F1 touch: el arrastre de cámara, el joystick y los botones del esquema táctil ya son _input de
+# MobileUIManager (pensados para ir ANTES que este provider). Se pregunta si hay un control táctil
+# apoyado (su propio _touch_index) para no clasificar como teclado el "input vivo" sintetizado por
+# Input.action_press: un tap de salto no debe encender los hints de teclado. Método de instancia
+# (no static) a propósito: en este build el static sí resuelve Engine.get_main_loop(); se deja
+# como instancia para que la lectura viva junto al estado del proveedor y sea testeable.
+func touch_control_is_held() -> bool:
+	var loop = Engine.get_main_loop()
+	if loop == null or loop.root == null:
+		return false
+	var mgr = loop.root.get_node_or_null("MobileUIManager")
+	return is_instance_valid(mgr) and mgr.has_method("any_touch_control_held") \
+		and mgr.any_touch_control_held()
+
+
+# F1: reinicios sin slot del HUD. `restart_last_ring` (Backspace/L1) y `restart_total` (F5/R1)
+# se publican como flanco de subida (`consume_restart_*` / `take_restart_intent`) y como OR
+# booleano para el consumidor simple. NUNCA entran a InputDataV2 ni al replay: son una acción de
+# velocidad cero (teletransporte al aro), no un estado que la simulación vuelva a leer; grabarlos
+# rompería el golden hash del replay. Se leen como polling de acción, no como evento `_input`,
+# por el mismo motivo que el resto del mapa.
+#
+# El flanco se registra en el polling de `_read_live_input()`: así ve incluso un reinicio tecleado
+# mientras el árbol estaba pausado (el método del loop que lo consume puede no correr en pausa).
+# Se mantiene pendiente hasta que alguien lo consume, así una lectura de más (HUD con pause-mode
+# process, UI y loop compartiendo proveedor) no pierde ni re-dispara el teletransporte.
+func _poll_restart_island() -> void:
+	var ring_held: bool = _action_pressed("restart_last_ring")
+	var total_held: bool = _action_pressed("restart_total")
+	if ring_held and not _restart_prev_ring:
+		_restart_edge_last_ring = true
+	if total_held and not _restart_prev_total:
+		_restart_edge_total = true
+	_restart_prev_ring = ring_held
+	_restart_prev_total = total_held
+	restart_last_ring_held = ring_held or _restart_edge_last_ring
+	restart_total_held = total_held or _restart_edge_total
+
+
+# Lee y limpia el flanco de "reiniciar desde el último aro".
+func consume_restart_last_ring() -> bool:
+	var edge: bool = _restart_edge_last_ring
+	_restart_edge_last_ring = false
+	restart_last_ring_held = _action_pressed("restart_last_ring")
+	return edge
+
+
+# Lee y limpia el flanco de "reiniciar la corrida completa".
+func consume_restart_total() -> bool:
+	var edge: bool = _restart_edge_total
+	_restart_edge_total = false
+	restart_total_held = _action_pressed("restart_total")
+	return edge
+
+
+# Atajo del consumidor de carrera: si se pidieron ambos en el mismo tick, gana el total (más
+# fuerte: rearma todo). Devuelve "" si no hay pedido pendiente.
+func take_restart_intent() -> String:
+	if consume_restart_total():
+		return "total"
+	if consume_restart_last_ring():
+		return "last_ring"
+	return ""
+
+
+const _TECH_SWEEP_ACTIONS := ["jump", "run", "crouch", "interact", "focus", "tool_fire_primary",
+	"tool_fire_secondary", "cargol_ability", "hud_mode", "nav_assist", "rope_grapple", "thruster_boost",
+	"zero_g_roll_left", "zero_g_roll_right", "restart_last_ring", "restart_total"]
+
+#
+# Nunca suelta una acción que un botón táctil mantiene explícitamente (PROPULSOR/CUERDA/SALTO con el
+# dedo apoyado): eso deja el botón apretado en pantalla con `_touch_index` puesto pero la acción en
+# off, y rompe "mantener para empujar". Los botones ya llaman note_touch_action(action, true).
+func release_stale_hardware_actions() -> void:
+	for action in _TECH_SWEEP_ACTIONS:
+		if InputMap.has_action(action) and not touch_action_is_explicit(action):
+			Input.action_release(action)
+	# Las previas quedan apoyadas: un reinicio que el grab de X11 se comió no vuelve a dispararse
+	# (sin flanco); cuando el jugador suelta y vuelve a tocar, hay flanco de nuevo. Se prefiere
+	# perder un reinicio a disparar teletransportes que el jugador no pidió.
+	_restart_prev_ring = true
+	_restart_prev_total = true
 
 
 # Universal input getter
@@ -353,12 +451,30 @@ func _slot_publishes_in_gameplay(n: int) -> bool:
 
 
 func _note_active_device(d: InputDataV2) -> void:
+	var device := _classify_active_device(d)
+	if device != "":
+		last_input_device = device
+
+
+# Clasificación pura de la fuente viva del frame (sin escribir estado): "" si no hubo actividad.
+# La extracción del dedo táctil vive acá para poder probarla por dispositivo sin carreras del
+# bucle del jugador sobre el MISMO proveedor.
+func _classify_active_device(d: InputDataV2) -> String:
 	if _gamepad_activity():
-		last_input_device = INPUT_DEVICE_GAMEPAD
-	elif _keyboard_activity(d):
-		last_input_device = INPUT_DEVICE_KEYBOARD
-	elif pointer_is_from_touch():
-		last_input_device = INPUT_DEVICE_TOUCH
+		return INPUT_DEVICE_GAMEPAD
+	if _keyboard_activity(d):
+		# Un dedo apoyado en un control tactil sintetiza Input.action_press, que es
+		# indistinguible de teclado por la accion sola: la marca de control táctil
+		# (léase MobileUIManager, antes que este provider en _input) decide. El mouse
+		# real sigue contando como teclado aunque quede la ventana del fantasma del X11.
+		var real_mouse: bool = d != null and (d.hardware_mouse_active
+			or d.mouse_delta.length_squared() > 0.0001 or d.zoom_delta != 0.0)
+		if real_mouse or not touch_control_is_held():
+			return INPUT_DEVICE_KEYBOARD
+		return INPUT_DEVICE_TOUCH
+	if pointer_is_from_touch():
+		return INPUT_DEVICE_TOUCH
+	return ""
 
 
 func _gamepad_activity() -> bool:
@@ -587,6 +703,8 @@ func _read_live_input() -> InputDataV2:
 	# ya consumidos, para no contar como actividad un mouse_delta que nadie uso.
 	if hardware_input_enabled:
 		_note_active_device(d)
+		# F1: flancos de reinicio. Polling puro, fuera de InputDataV2 (no viaja al replay).
+		_poll_restart_island()
 
 	return d
 

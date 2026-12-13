@@ -13,6 +13,9 @@ export(bool) var dims_when_unavailable := false
 # apretada aunque salga del boton, y drag_vector dice cuanto se arrastro desde donde se apoyo.
 # Con eso el modo HUD apunta el dial: apoyar, arrastrar, soltar para elegir.
 export(bool) var drag_to_aim := false
+# F1: un tap = un pulso. El botón se aprieta y se suelta en el acto (nunca queda la acción
+# sostenida), para botones de comando tipo RESTART donde el flanco es toda la semántica.
+export(bool) var touch_once := false
 var drag_vector := Vector2.ZERO
 var _press_position := Vector2.ZERO
 
@@ -52,12 +55,18 @@ func _ready() -> void:
 		add_stylebox_override("hover", get_stylebox("normal"))
 	if not has_stylebox_override("disabled") and has_stylebox_override("normal"):
 		add_stylebox_override("disabled", get_stylebox("normal"))
+	# Touch: el dedo sobre el botón deja el estado "hover_pressed" (que tiene su propio
+	# StyleBox). Mismo truco que con "hover": se copia el de "pressed" para no caer al tema.
+	if not has_stylebox_override("hover_pressed"):
+		add_stylebox_override("hover_pressed",
+			get_stylebox("pressed") if has_stylebox_override("pressed") else get_stylebox("normal"))
 	# Mismo problema con el color de letra: el tema default usa un tostado de bajo
 	# contraste para "normal" y CIAN para "hover" (Theme/retro_scifi.tres), y el hover
 	# trabado (ver arriba) deja el ultimo boton tocado con el texto cian pegado. Un
 	# blanco fijo en los cuatro estados da contraste parejo contra cualquier color de
 	# fondo de boton y elimina el cambio de color al quedar en hover.
-	for state in ["font_color", "font_color_hover", "font_color_pressed", "font_color_disabled"]:
+	for state in ["font_color", "font_color_hover", "font_color_pressed", "font_color_hover_pressed",
+			"font_color_disabled"]:
 		if not has_color_override(state):
 			add_color_override(state, Color.white)
 
@@ -91,7 +100,11 @@ func _input(event: InputEvent) -> void:
 				_touch_index = event.index
 				_press_position = event.position
 				drag_vector = Vector2.ZERO
-				_press()
+				if touch_once:
+					_touch_index = -1
+					_pulse_once()
+				else:
+					_press()
 				get_tree().set_input_as_handled()
 		elif event.index == _touch_index:
 			_release()
@@ -121,6 +134,20 @@ func _release() -> void:
 	pressed = false
 	drag_vector = Vector2.ZERO
 	_set_action_pressed(false)
+
+# Tap de comando: el pulso lo sostiene MobileUIManager hasta el próximo tick de física (el
+# action_press directo seguido de release en el mismo frame se anularía). El estado visual baja ya.
+func _pulse_once() -> void:
+	pressed = false
+	drag_vector = Vector2.ZERO
+	if action_name == "":
+		return
+	var mobile = get_node_or_null("/root/MobileUIManager")
+	if mobile != null and mobile.has_method("pulse_touch_action"):
+		mobile.pulse_touch_action(action_name)
+		return
+	# Sin el autoload (tests aislados): se mantiene el press; el caller libera al leer.
+	Input.action_press(action_name)
 
 func _set_action_pressed(is_pressed: bool) -> void:
 	if action_name == "":

@@ -47,6 +47,17 @@ var _is_cinematic_active := false
 var _cinematic_manager: Node = null
 var _is_zero_g := false
 var _spin_controls_active := false
+# F1: esquema táctil de CARRERA (switch "race_touch"). Lo activa una escena de carrera al entrar
+# (set_race_touch_layout / set_spin_controls_active(true, "race_touch")) y se restaura al salir.
+# En modo carrera el joystick queda para movimiento, el arrastre derecho para la cámara, el
+# bloque de J/Crouch/HUD/Fuego se oculta y en el borde derecho aparecen CUERDA/PROPULSOR (columna)
+# + SALTO, y un tap sobre el área de juego salta. Toca SOLO la capa táctil: no altera acciones.
+var _race_touch_layout := false
+var _touch_held_prev := false
+# F1: pulsos de tap (salto/comandos). action_name -> ticks de física restantes apretada. Ver
+# pulse_touch_action(): un press+release en el mismo frame se anularía en Godot 3.
+const PULSE_PHYSICS_TICKS := 2
+var _touch_pulses := {}
 var _tracked_controller_manager: Node = null
 var _clear_tap_index := -1
 var _clear_tap_start := Vector2.ZERO
@@ -84,10 +95,20 @@ func _input(event: InputEvent) -> void:
 		_touch_idle_timer = 0.0
 		_touch_pointer_until = OS.get_ticks_msec() + TOUCH_POINTER_GRACE_MSEC
 		var ui_was_visible := is_instance_valid(_mobile_ui) and _mobile_ui.visible
+		# Los controles hijos (joystick, botones, cámara) están ANTES que este autoload en _input
+		# y consumen el evento: el primer toque sobre una zona activa no llega hasta acá. Si ya
+		# hay un dedo apoyado, el modo táctil se prende igual (idempotente; sin re-inyectar).
 		if not _is_touch_active:
 			_activate_touch()
 		_suspend_mouse_capture()
+		# Lección X11 (grab del puntero secuestra la secuencia táctil y se pierden los releases):
+		# al APOYAR un dedo nuevo (ScreenTouch press), cualquier tecla/pad que quedó trabado como
+		# "sostenido" se libera. NO en cada ScreenDrag: un arrastre del dedo que sostiene un botón
+		# (p. ej. PROPULSOR) llegaría acá y soltaría su acción, dejándolo apretado en pantalla pero
+		# sin efecto. El provider además salta las acciones que un botón mantiene explícitamente.
 		if event is InputEventScreenTouch:
+			if event.pressed:
+				_release_stale_hardware_actions()
 			_track_clear_tap(event, was_touch_active)
 			_reinject_first_touch(event, ui_was_visible)
 	elif event is InputEventMouseMotion and _is_touch_active and not _is_mobile:
@@ -224,6 +245,18 @@ func _any_touch_control_held() -> bool:
 		if is_instance_valid(ctrl) and ctrl._touch_index != -1:
 			return true
 	return false
+
+# Espejo público del dedo apoyado: InputProviderV2 lo usa para no clasificar como teclado el input
+# sintetizado por un botón táctil (Input.action_press) y para el badge de dispositivo.
+func any_touch_control_held() -> bool:
+	return _any_touch_control_held()
+
+# Lección del grab de X11 / Android back: cuando el touch toma el control, no debe quedar ninguna
+# tecla/pad "sostenida" a medias. Delega en el proveedor activo (exclusivo de su capa de input).
+func _release_stale_hardware_actions() -> void:
+	var provider = _get_active_input_provider()
+	if provider and provider.has_method("release_stale_hardware_actions"):
+		provider.release_stale_hardware_actions()
 
 
 func _collect_touch_trackers(node: Node) -> void:
@@ -433,6 +466,12 @@ func _set_gameplay_controls_visible(enabled: bool) -> void:
 		# ArkRunTouchControls se gobierna por set_spin_controls_active(), no por este toggle.
 		if child.name == "ArkRunTouchControls":
 			continue
+		# F1 race_touch: el bloque de acción de siempre (J, Crouch, HUD, Fuego) no tiene lugar en
+		# una carrera y sus toques pelearían con CUERDA/PROPULSOR y el tap de salto. El joystick
+		# (nav/izquierda) y el arrastre de cámara (fondo) se quedan.
+		if child.name == "ActionButtons":
+			child.visible = enabled and not _race_touch_layout
+			continue
 		if child.name != "ZeroGButtons" and child.name != "SkipButton":
 			child.visible = enabled
 
@@ -463,11 +502,31 @@ func set_replay_mode(active: bool) -> void:
 # SPIN_REAL (ArkRun / SpinLab). La escena llama esto al entrar/salir; el resto del tiempo el nodo
 # queda oculto y no ensucia Dome_Intro ni RingHub. Con la UI sin instanciar solo se recuerda el
 # flag: _spawn_mobile_ui() lo aplica al crear los controles.
-func set_spin_controls_active(active: bool) -> void:
+# `layout` ∈ {"default", "race_touch"}. "default" = el esquema del vertical slice (FD-325 T2);
+# "race_touch" (F1) = esquema de carrera standalone. La escena guarda el estado anterior que leyó
+# (is_spin_controls_active() / is_race_touch_layout()) y lo repone al salir; así dos escenas que se
+# anidan no se pisan el modo.
+func set_spin_controls_active(active: bool, layout: String = "") -> void:
 	_spin_controls_active = active
+	if active and layout != "":
+		_race_touch_layout = layout == "race_touch"
 	var controls = _get_spin_controls()
 	if controls != null and controls.has_method("set_spin_controls_active"):
 		controls.set_spin_controls_active(active)
+	if controls != null and controls.has_method("set_race_touch_layout"):
+		controls.set_race_touch_layout(_race_touch_layout)
+
+# Solo cambia el LAYOUT usando el esquema de carrera ya activo (sin apagarlo). Lo usa el botón
+# táctil de reinicio y los tests; las escenas usan set_spin_controls_active(true, "race_touch").
+func set_race_touch_layout(layout: String) -> void:
+	_race_touch_layout = layout == "race_touch"
+	var controls = _get_spin_controls()
+	if controls != null and controls.has_method("set_race_touch_layout"):
+		controls.set_race_touch_layout(_race_touch_layout)
+	_refresh_mobile_ui_visibility()
+
+func is_race_touch_layout() -> bool:
+	return _race_touch_layout
 
 func update_spin_touch_state(data: Dictionary) -> void:
 	var controls = _get_spin_controls()
@@ -482,6 +541,30 @@ func _get_spin_controls() -> Node:
 		return null
 	return _mobile_ui.get_node_or_null("Container/ArkRunTouchControls")
 
+# Tap = un pulso de una acción. En Godot 3 un action_press + action_release en el MISMO frame deja
+# la acción en false; y el gameplay lee la acción en SU _physics_process, cuyo orden frente a este
+# autoload no es confiable. Por eso el pulso queda apretado y se suelta tras PULSE_PHYSICS_TICKS
+# ticks de física (2): al menos un tick completo de gameplay (player/provider) lo lee como flanco.
+# Determinista: no depende del orden de coroutine/idle/physics ni del orden de autoloads.
+func pulse_touch_action(action_name: String) -> void:
+	if action_name == "" or not InputMap.has_action(action_name):
+		return
+	Input.action_press(action_name)
+	_touch_pulses[action_name] = PULSE_PHYSICS_TICKS
+	note_touch_action(action_name, true)
+
+func _physics_process(_delta: float) -> void:
+	if _touch_pulses.empty():
+		return
+	for action in _touch_pulses.keys():
+		var left: int = int(_touch_pulses[action]) - 1
+		if left <= 0:
+			Input.action_release(action)
+			note_touch_action(action, false)
+			_touch_pulses.erase(action)
+		else:
+			_touch_pulses[action] = left
+
 func _process(delta: float) -> void:
 	_step_mobile_ui_fade(delta)
 	# Los controles tactiles se COMEN el evento: set_input_as_handled() corta el grupo _input
@@ -490,7 +573,13 @@ func _process(delta: float) -> void:
 	# ni se abria la ventana del puntero fantasma ni se reseteaba el idle-timeout (a los 15 s de
 	# arrastre continuo la UI movil se apagaba sola). Se les pregunta a ellos, que llevan el dedo
 	# apoyado en su propio _touch_index.
-	if _any_touch_control_held():
+	var held_now := _any_touch_control_held()
+	if held_now and not _touch_held_prev:
+		# Primer frame con un control táctil apoyado. Aunque el control consumió el evento y nunca
+		# llegó a _input(), el grab de X11 pudo comerse los releases de tecla/pad: se limpian acá.
+		_release_stale_hardware_actions()
+	_touch_held_prev = held_now
+	if held_now:
 		_touch_idle_timer = 0.0
 		_touch_pointer_until = OS.get_ticks_msec() + TOUCH_POINTER_GRACE_MSEC
 		_suspend_mouse_capture()

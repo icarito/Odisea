@@ -450,7 +450,9 @@ func test_raw_event_roundtrip_keeps_modifiers():
 	assert_int(back.physical_scancode).is_equal(KEY_SHIFT)
 	assert_bool(back.pressed).is_true()
 	assert_bool(back.shift).is_true()
-	assert_bool(back.is_action_pressed("run")).is_true()
+	# F1: Shift dejó de ser sprint (`run`) y es el propulsor (thruster_boost), igual que LT en
+	# Ark Run; el sprint del stick es la deflexión, no una tecla. El roundtrip conserva el mapa.
+	assert_bool(back.is_action_pressed("thruster_boost")).is_true()
 
 	var click := InputEventMouseButton.new()
 	click.button_index = BUTTON_RIGHT
