@@ -11,6 +11,12 @@ const SETTLE_TICKS := 2
 
 static func run(race_scene, tick_count: int = 240) -> Dictionary:
 	var state := {}
+	# F2: sin récords persistidos el escenario no depende de `user://` (el golden hash es
+	# reproducible aunque el jugador tenga fantasmas guardados).
+	if "persist_records" in race_scene:
+		race_scene.persist_records = false
+		if race_scene.race != null:
+			race_scene.race.ghost_trace = []
 	var rings: Array = race_scene.track["rings"]
 	# 1) Cronómetro: teleportar por cada aro en orden a dt fijo cierra la carrera.
 	race_scene.reset_to_start()

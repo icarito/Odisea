@@ -12,6 +12,9 @@ export(float) var spin_v_slide := 26.0
 export(float) var spin_tumble_recovery_sec := 1.8
 export(float) var spin_slide_decel := 14.0
 export(float) var spin_thruster_dv_max := 18.0
+# FD-326 F2 — control aéreo: escala la respuesta por tick del propulsor (rate = dv_max*dt).
+# 1.0 = histórico (Ark Run/F0). >1 responde más rápido (Ágil); <1 más lento (Pesado).
+export(float) var spin_thruster_rate_scale := 1.0
 export(float) var spin_snap := 0.25
 var spin_thruster_dv_remaining := 0.0
 var _up: Vector3 = Vector3.UP
@@ -33,7 +36,7 @@ func add_spin_external_accel(accel: Vector3) -> void:
 # Delta-v limitado por presupuesto finito.
 func apply_spin_thruster(dir: Vector3, dt: float) -> float:
 	if dt <= 0.0 or dir.length_squared() <= EPS or spin_thruster_dv_remaining <= 0.0: return 0.0
-	var dv: float = min(spin_thruster_dv_remaining, spin_thruster_dv_max * dt)
+	var dv: float = min(spin_thruster_dv_remaining, spin_thruster_dv_max * max(spin_thruster_rate_scale, 0.0) * dt)
 	_thruster_delta_v += dir.normalized() * dv
 	spin_thruster_dv_remaining = max(0.0, spin_thruster_dv_remaining - dv)
 	return dv

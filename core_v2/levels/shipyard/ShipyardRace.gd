@@ -25,6 +25,12 @@ const GravityModes = preload("res://core_v2/systems/GravityModes.gd")
 const InputDataV2 = preload("res://core_v2/input/InputDataV2.gd")
 const DeterminismScenarioScript = preload("res://core_v2/levels/shipyard/ShipyardDeterminismScenario.gd")
 const ArtScript = preload("res://core_v2/levels/shipyard/ShipyardArt.gd")
+const RecordsScript = preload("res://core_v2/levels/shipyard/ShipyardRecords.gd")
+const SuitScript = preload("res://core_v2/levels/shipyard/ShipyardSuit.gd")
+const ResultsScript = preload("res://core_v2/ui/shipyard/ShipyardResults.gd")
+const TRACK_SELECT_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
+
+signal race_recorded(summary)
 
 const FIXED_DT := 1.0 / 60.0
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
@@ -33,6 +39,14 @@ const HUD_INTERVAL := 0.1
 const VOID_RADIUS := 340.0
 
 export(String) var track_path := "res://core_v2/levels/shipyard/tracks/track_01_andamio.json"
+# F2: traje de la partida (perillas de cuerda/propulsor/control) y ruta de los récords.
+# Vacíos = default (traje estándar) y `user://shipyard_records.json`. La selección de
+# pistas inyecta el traje elegido antes de instanciar la escena.
+export(String) var suit_id := "standard"
+export(String) var records_path := ""
+# Los tests deterministas/tests de presentación lo apagan: sin lectura ni escritura de
+# `user://` el estado no depende de récords previos (el golden hash es reproducible).
+export(bool) var persist_records := true
 
 var track: Dictionary = {}
 var errors: Array = []
@@ -49,6 +63,7 @@ var thruster = null
 var camera = null
 var hud = null
 var art = null
+var results = null
 var _tick := 0
 var _cooldown := 0.0
 var _prev_gravity_mode := -1
@@ -60,6 +75,9 @@ var _saved_race_touch := false
 var _hud_accum := 0.0
 var _hazard_states: Dictionary = {}
 var _rope_prev_pressed := false
+var _records = null
+var _suit = null
+var _record_submitted := false
 
 func _ready() -> void:
 	process_priority = 100
@@ -69,6 +87,15 @@ func _ready() -> void:
 		race.name = "ArkRunRaceController"
 		add_child(race)
 	pilot = get_node_or_null("Pilot")
+	# F2: la selección de pistas inyecta el track y el traje por `SceneManager._transition_params`.
+	# Sólo pisa los valores si la escena no los trae ya fijados (tests/editores).
+	var scene_manager = get_node_or_null("/root/SceneManager")
+	if scene_manager != null and "_transition_params" in scene_manager:
+		var params: Dictionary = scene_manager._transition_params
+		if suit_id == "standard" and params.has("suit_id"):
+			suit_id = String(params["suit_id"])
+		if params.has("track_path") and String(params["track_path"]) != "":
+			track_path = String(params["track_path"])
 	var loaded: Dictionary = TrackScript.load_file(track_path)
 	track = loaded["track"]
 	errors = loaded["errors"]
@@ -78,6 +105,7 @@ func _ready() -> void:
 	_build_pilot_modules()
 	_apply_control_flags()
 	race.set_rings(_race_rings())
+	_load_best_ghost()
 	reset_to_start()
 
 # --- Construcción ---
@@ -105,6 +133,12 @@ func _build_world() -> void:
 	hud = HudScript.new()
 	hud.name = "ShipyardHud"
 	add_child(hud)
+	results = ResultsScript.new()
+	results.name = "ShipyardResults"
+	add_child(results)
+	results.connect("retry_pressed", self, "_on_results_retry")
+	results.connect("next_pressed", self, "_on_results_next")
+	results.connect("menu_pressed", self, "_on_results_menu")
 
 func _build_pilot_modules() -> void:
 	if pilot == null:
@@ -130,10 +164,118 @@ func _build_pilot_modules() -> void:
 	rope_input.cone_deg = 26.0
 	rope_input.get_rope().max_len = 70.0
 	rope_input.set_physics_process(false)
+	_apply_suit()
 	camera = CameraScript.new()
 	camera.name = "ShipyardCamera"
 	camera.enable_25d_override = false
 	add_child(camera)
+
+# FD-326 F2 — aplica las perillas del traje a los sistemas YA existentes (no crea uno
+# nuevo): cuerda (longitud/rebobinado), propulsor (Δv total y respuesta por tick = control
+# aéreo). `push_received`/`mass` quedan expuestos para los peligros de empuje de F4
+# (`apply_push`), que hoy no existen en la pista 1.
+func _apply_suit() -> void:
+	_suit = SuitScript.load_suit(suit_id)
+	if _suit == null:
+		return
+	if rope_input != null:
+		rope_input.get_rope().max_len = float(_suit.rope_max_len)
+		rope_input.reel_speed = float(_suit.rope_reel_speed)
+		rope_input.reel_accel = float(_suit.rope_reel_accel)
+	var physics = pilot.get_spin_physics() if pilot != null and pilot.has_method("get_spin_physics") else null
+	if physics != null:
+		physics.spin_thruster_dv_max = float(_suit.thruster_dv_max)
+		physics.spin_thruster_rate_scale = float(_suit.air_control)
+		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
+
+# Escala del empuje externo (viento/barridos) para el traje: `push_received` < 1 resiste.
+# Hook listo para F4; sin peligros de empuje en la pista 1 no se llama todavía.
+func apply_push(accel: Vector3) -> void:
+	if _suit == null or accel.length_squared() <= 0.0:
+		return
+	var physics = pilot.get_spin_physics() if pilot != null and pilot.has_method("get_spin_physics") else null
+	if physics != null:
+		physics.add_spin_external_accel(accel * float(_suit.push_received))
+
+# --- Récords locales (F2) ---
+
+func _load_records():
+	if _records == null:
+		_records = RecordsScript.new(records_path if records_path != "" else RecordsScript.DEFAULT_PATH)
+	return _records
+
+# Carga el fantasma del mejor intento persistido para la pista actual y siembra el mejor
+# tiempo del controlador (para que el HUD muestre el récord real hasta que se supere).
+func _load_best_ghost() -> void:
+	if not persist_records:
+		return
+	var records = _load_records()
+	if records == null or race == null:
+		return
+	var track_id := String(track.get("id", ""))
+	var best: float = records.best_time(track_id)
+	if best < INF:
+		race.best_time_sec = best
+	var stored: Array = records.best_ghost(track_id)
+	if stored.empty():
+		return
+	var samples: Array = RecordsScript.ghost_to_samples(stored)
+	if not samples.empty():
+		race.ghost_trace = samples.duplicate(true)
+
+# Registra la corrida al cruzar la meta: mejor tiempo/medalla/fantasma persistidos por
+# pista, con el traje grabado. Emite `race_recorded` con el resumen para los resultados.
+func _on_race_finished() -> void:
+	if _record_submitted:
+		return
+	_record_submitted = true
+	if not persist_records:
+		return
+	var records = _load_records()
+	if records == null or race == null:
+		return
+	var summary: Dictionary = records.submit_run(track, race.last_time_sec,
+		race.ghost_trace, suit_id)
+	records.save_to_disk()
+	summary["medal_name"] = TrackScript.medal_display_name(String(summary.get("medal", TrackScript.MEDAL_NONE)))
+	summary["suit_id"] = suit_id
+	summary["track_id"] = String(track.get("id", ""))
+	summary["track_title"] = String(track.get("title", ""))
+	if results != null:
+		results.show_result(summary, _has_next_track())
+	emit_signal("race_recorded", summary)
+
+# Siguiente pista jugable distinta de la actual (F2: ninguna, sólo existe la 1).
+func _has_next_track() -> bool:
+	var current_id := String(track.get("id", ""))
+	for slot in TrackScript.catalog():
+		if not bool(slot["playable"]) or String(slot["path"]) == track_path:
+			continue
+		var other: Dictionary = TrackScript.load_file(String(slot["path"]))["track"]
+		if String(other.get("id", "")) != current_id:
+			return true
+	return false
+
+# --- Resultados (F2) ---
+
+func _on_results_retry() -> void:
+	if results != null:
+		results.hide_result()
+	reset_to_start()
+
+func _on_results_next() -> void:
+	# F2: no hay pista siguiente; si la hubiera, se elegiría en la selección de pistas.
+	_goto_track_select()
+
+func _on_results_menu() -> void:
+	_goto_track_select()
+
+func _goto_track_select() -> void:
+	var sm = get_node_or_null("/root/SceneManager")
+	if sm != null and sm.has_method("goto_scene"):
+		sm.goto_scene(TRACK_SELECT_SCENE, {"transition": "loading"})
+	else:
+		get_tree().change_scene(TRACK_SELECT_SCENE)
 
 # FD-325: los gatillos son gameplay (cuerda/propulsor) y los hombros no abren slots en carrera.
 # F1: al entrar se activa el esquema táctil de carrera (RESTART incluido); se repone al salir.
@@ -199,6 +341,7 @@ func reset_to_start() -> void:
 	respawns = 0
 	_cooldown = 0.0
 	racing = false
+	_record_submitted = false
 	race.reset_for_track()
 	race.set_rings(_race_rings())
 	_place_pilot(track["spawn"]["position"], track["spawn"]["forward"])
@@ -211,6 +354,9 @@ func reset_to_start() -> void:
 # Motor de la simulación: llamar con dt fijo. Lo usa `_physics_process` y los tests.
 func tick(dt: float) -> void:
 	if pilot == null or not is_instance_valid(pilot):
+		return
+	# Con la pantalla de resultados abierta la pista queda congelada hasta retry/next/menu.
+	if results != null and results.is_showing():
 		return
 	dt = max(dt, 0.0)
 	_tick += 1
@@ -235,6 +381,8 @@ func tick(dt: float) -> void:
 	if not race.finished:
 		race.observe_rings(pos, pilot.global_transform.basis, dt)
 		ring_index = int(race.last_ring_index)
+		if race.finished:
+			_on_race_finished()
 	# 3) Peligros cíclicos (función de t_sim) y respawn al tocar plasma o salir de la pista.
 	_hazard_states = race.poll_hazards(track["hazards"], t_sim)
 	if not race.finished and _cooldown <= 0.0 and _inside_lethal_or_void(pos):
@@ -249,6 +397,9 @@ func tick(dt: float) -> void:
 	else:
 		course.hide_next()
 	camera.apply_to_pilot(pilot, 1.0e6, dt)
+	# Fantasma del mejor intento persistido: se reproduce al ritmo del cronómetro vivo.
+	if not race.finished and race.has_ghost_trace():
+		race.update_ghost_visual(race.t_run)
 	_hud_accum += dt
 	if _hud_accum >= HUD_INTERVAL:
 		_hud_accum = 0.0
