@@ -18,6 +18,10 @@ const BODY_FONT := preload("res://assets/fonts/SixtyFour_Regular_20.tres")
 const ACCENT := Color(0.35, 0.95, 1.0)
 const DIM := Color(0.55, 0.62, 0.7)
 
+# Ruta de récords ('' = default user://shipyard_records.json). Los tests la fijan a un
+# archivo temporal ANTES de add_child para no leer/escribir los récords del jugador.
+export(String) var records_path := ""
+
 var track_path: String = ""
 var suit_id: String = SuitScript.DEFAULT_SUIT
 var records = null
@@ -35,7 +39,7 @@ func _ready() -> void:
 	add_to_group("no_suitos_hud")
 	VirtualMouse.attach_to(self)
 	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
-	records = RecordsScript.new()
+	records = RecordsScript.new(records_path if records_path != "" else RecordsScript.DEFAULT_PATH)
 	_slots = TrackScript.catalog()
 	_suits = SuitScript.load_all()
 	track_path = TrackScript.first_playable_path()

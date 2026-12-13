@@ -6,6 +6,13 @@ extends GdUnitTestSuite
 # `intersect_shape`. Falla si el Pilot solapa un colisionador ajeno en cualquier punto.
 
 const ScenePath := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
+
+# Escena con récords aislados: correr carreras no debe leer/escribir el user:// real del
+# jugador (contaminaba otros tests y el device).
+func _isolated_scene():
+	var scene = load(ScenePath).instance()
+	scene.records_path = "user://test_shipyard_%d.json" % OS.get_ticks_usec()
+	return scene
 const SuitScript = preload("res://core_v2/levels/shipyard/ShipyardSuit.gd")
 
 # Devuelve los nombres de colisionadores (≠ pilot) solapados por el capsule del pilot en `pos`.
@@ -24,7 +31,7 @@ func _overlap(scene, pos: Vector3) -> Array:
 	return out
 
 func _fresh_scene(suit_id: String) -> Node:
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	add_child(scene)
 	scene.set_physics_process(false)
 	scene.suit_id = suit_id
