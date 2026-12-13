@@ -111,3 +111,24 @@ R = "fire" si phase >= 1 - fire_fraction  (si no, "vent")
 - Golden hash: `ShipyardDeterminismScenario.run()` (aros → respawn → peligro) hasheado en
   `core_v2/tests/shipyard_track_01.hash`; dos instancias frescas deben coincidir y coincidir
   con el archivo.
+
+## 6. Vuelo Zero-G y cuerda (feel original, FD-326)
+
+- **Mover sin boost**: WASD/stick empujan **siempre** (empuje base continuo
+  `BASE_THRUST_ACCEL`, sin boost ni Δv), como el controlador ZeroG original. Nunca se
+  queda varado por falta de Δv de turbo.
+- **Turbo**: Shift / Q / L2 añade empuje fuerte (`TURBO_ACCEL`) que **consume el Δv del
+  traje** (`spin_thruster_dv_remaining`). El Δv **se recarga al cruzar cada aro**
+  (`_refill_turbo_at_ring`) — refuerza el loop de la pista y garantiza impulso.
+- **Cuerda**: hold `E` / clic derecho / RT engancha (anclaje por crosshair); soltar suelta;
+  salto suelta (+ vault).
+- **Reel**: rueda arriba recoge (acorta y tira al anclaje, respeta `rope_reel_speed` del
+  traje), rueda abajo alarga (sube la longitud hasta `max_len`). Acciones `rope_reel_in` /
+  `rope_reel_out`. (Gamepad LB/RB quedan libres: en el mando esos índices son restart; el
+  reel en mando se verá en el pase táctil.)
+- **Clic derecho = sólo gancho** durante la carrera: `interact` se anula en `_apply_flight_input`
+  para que el mismo botón no dispare interacción.
+- **Resaltado del perno objetivo**: anillo tenue en el perno que el crosshair tiene como
+  objetivo (antes de enganchar), vía `ShipyardRingCourse.set_bolt_target`.
+- **Pista de controles**: glifos mínimos (WASD · Shift · E/R · rueda) al entrar; se ocultan
+  al primer movimiento o a los ~6 s. Sin frases (regla "poco texto").

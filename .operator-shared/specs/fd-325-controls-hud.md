@@ -45,6 +45,12 @@ Constantes de índice (espejo de `SuitOS.ARK_RUN_*`): `HUD_TRIGGER_SLOTS = [2, 4
 - API de `step()`: se agregan parámetros opcionales `pressed_prev`, `jump_pressed`,
   `touch_toggle` (default `false`) al final; los llamados existentes no cambian.
 
+- **Reel (FD-326, sólo pista del Astillero)**: rueda arriba = `rope_reel_in` (recoger,
+  acorta + tira al anclaje, respeta `rope_reel_speed` del traje); rueda abajo = `rope_reel_out`
+  (alargar hasta `max_len`). En la pista, clic derecho = **sólo** gancho (`interact` anulado).
+  Vuelo: WASD empuja siempre (sin boost ni Δv); Shift/Q/L2 = turbo que gasta Δv y se recarga
+  al cruzar aro (ver `shipyard-race.md` §6).
+
 ## 4. Dispositivo activo (T1 — `InputProviderV2`)
 
 - `last_input_device: String` ∈ {`"keyboard"`, `"gamepad"`, `"touch"`}, actualizado

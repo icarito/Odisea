@@ -20,6 +20,7 @@ const HudScript = preload("res://core_v2/levels/shipyard/ShipyardHud.gd")
 const RaceScript = preload("res://core_v2/levels/ark_run/ArkRunRaceController.gd")
 const ThrusterScript = preload("res://core_v2/levels/ark_run/ArkRunThrusterInput.gd")
 const RopeInputScript = preload("res://core_v2/player/traversal/SpinRopeInputV2.gd")
+const RopeSwingScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
 const CameraScript = preload("res://core_v2/camera/SpinRealCameraController.gd")
 const GravityModes = preload("res://core_v2/systems/GravityModes.gd")
 const InputDataV2 = preload("res://core_v2/input/InputDataV2.gd")
@@ -33,6 +34,13 @@ const TRACK_SELECT_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
 signal race_recorded(summary)
 
 const FIXED_DT := 1.0 / 60.0
+# Zero-G como el controlador original: WASD empuja SIEMPRE (empuje suave continuo, sin
+# boost ni Δv). Boost (Shift/Q/L2) añade un empuje fuerte que consume el Δv del traje; el
+# Δv se recupera al cruzar cada aro (refuerza el loop de la pista y nunca deja a Elías
+# varado: el empuje base no depende del Δv).
+const BASE_THRUST_ACCEL := 26.0      # m/s^2 de empuje base continuo (WASD)
+const TURBO_ACCEL := 55.0            # m/s^2 extra mientras se mantiene boost
+const TURBO_DV_DRAIN := 9.0          # m/s de Δv consumido por segundo de turbo
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
 const HUD_INTERVAL := 0.1
 # Radio de la pista: salir de acá es KillZone (respawn). El greybox mide ~410 m.
@@ -195,6 +203,38 @@ func _apply_suit() -> void:
 
 # Escala del empuje externo (viento/barridos) para el traje: `push_received` < 1 resiste.
 # Hook listo para F4; sin peligros de empuje en la pista 1 no se llama todavía.
+# Entrada de vuelo (Zero-G original): WASD empuja SIEMPRE, suave; boost = turbo que gasta
+# Δv. Todo por el canal de aceleración externa del SPIN_REAL (sólo escribe velocidad: la
+# integración y las colisiones las resuelve el pilot). Determinista: sólo lee input + dt.
+func _apply_flight_input(dt: float, input: InputDataV2) -> void:
+	var physics = pilot.get_spin_physics() if pilot != null else null
+	if physics == null:
+		return
+	# Clic derecho = SOLO gancho en la pista (FD-325 §3): se anula interact mientras corre la
+	# carrera, así el mismo botón no dispara las dos acciones.
+	if input != null:
+		input.interact = false
+		input.interact_held = false
+	var direction: Vector3 = ThrusterScript.thrust_direction(input.move_vec, _heading_basis(),
+		pilot.get_sim_up())
+	var moviendo: bool = direction.length_squared() > 1e-6
+	# Empuje base continuo (sin boost, sin Δv): el pilot avanza con WASD como en ZeroG.
+	if moviendo:
+		physics.add_spin_external_accel(direction * BASE_THRUST_ACCEL)
+	# Turbo opcional: empuje extra mientras se mantiene boost y queda Δv del traje.
+	var boosting: bool = Input.is_action_pressed("thruster_boost")
+	if moviendo and boosting and physics.spin_thruster_dv_remaining > 0.0:
+		var dv: float = min(physics.spin_thruster_dv_remaining, TURBO_DV_DRAIN * dt)
+		physics.add_spin_external_accel(direction * TURBO_ACCEL)
+		physics.spin_thruster_dv_remaining = max(0.0, physics.spin_thruster_dv_remaining - dv)
+
+# Recarga del Δv del turbo al cruzar un aro: el loop de la pista repone el impulso y
+# garantiza que nunca se quede sin forma de acelerar (el empuje base igual no se agota).
+func _refill_turbo_at_ring() -> void:
+	var physics = pilot.get_spin_physics() if pilot != null else null
+	if physics != null:
+		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
+
 func apply_push(accel: Vector3) -> void:
 	if _suit == null or accel.length_squared() <= 0.0:
 		return
@@ -372,11 +412,18 @@ func tick(dt: float) -> void:
 	# 1) Input → cuerda y propulsor escriben solo velocidad; el pilot integra en su paso.
 	var anchors: Array = course.anchors()
 	var aim: Vector3 = _rope_aim_dir()
+	var reel_dir: float = _rope_reel_dir()
 	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
-		false, _rope_prev_pressed, Input.is_action_pressed("jump"), rope_input.touch_toggle_mode)
+		false, _rope_prev_pressed, Input.is_action_pressed("jump"), rope_input.touch_toggle_mode,
+		reel_dir)
 	_rope_prev_pressed = Input.is_action_pressed("rope_grapple")
-	thruster.apply_input(pilot.get_spin_physics(), dt, input.move_vec, _heading_basis(),
-		pilot.get_sim_up())
+	# Resaltar el perno objetivo mientras no hay cuerda enganchada.
+	if rope_input.is_attached():
+		course.hide_bolt_target()
+	else:
+		course.set_bolt_target(RopeSwingScript.select_best_anchor(
+			pilot.global_transform.origin, aim, anchors, rope_input.max_range, rope_input.cone_deg))
+	_apply_flight_input(dt, input)
 	pilot.step(dt, input)
 	if not racing:
 		racing = true
@@ -384,8 +431,11 @@ func tick(dt: float) -> void:
 	# 2) Aros: avance en orden; pasar el último cierra la carrera.
 	var pos: Vector3 = pilot.global_transform.origin
 	if not race.finished:
+		var before_ring: int = ring_index
 		race.observe_rings(pos, pilot.global_transform.basis, dt)
 		ring_index = int(race.last_ring_index)
+		if ring_index > before_ring:
+			_refill_turbo_at_ring()
 		if race.finished:
 			_on_race_finished()
 	# 3) Peligros cíclicos (función de t_sim) y respawn al tocar plasma o salir de la pista.
@@ -405,6 +455,8 @@ func tick(dt: float) -> void:
 	# Fantasma del mejor intento persistido: se reproduce al ritmo del cronómetro vivo.
 	if not race.finished and race.has_ghost_trace():
 		race.update_ghost_visual(race.t_run)
+	if hud.has_method("tick_hints"):
+		hud.tick_hints(dt, input.move_vec.length_squared() > 0.01)
 	_hud_accum += dt
 	if _hud_accum >= HUD_INTERVAL:
 		_hud_accum = 0.0
@@ -501,6 +553,16 @@ func _read_input():
 	input.jump = Input.is_action_pressed("jump")
 	input.sprint = Input.is_action_pressed("run")
 	return input
+
+# Dirección de recogida de cuerda: rueda arriba (rope_reel_in) recoge, abajo
+# (rope_reel_out) alarga. +1 = alargar, -1 = recoger, 0 = nada.
+func _rope_reel_dir() -> float:
+	var out := 0.0
+	if InputMap.has_action("rope_reel_in") and Input.is_action_pressed("rope_reel_in"):
+		out -= 1.0
+	if InputMap.has_action("rope_reel_out") and Input.is_action_pressed("rope_reel_out"):
+		out += 1.0
+	return out
 
 # Rayo CENTRAL de la cámara (1:1 con el crosshair), como en Ark Run: el anclaje elegido
 # es el que señala la mirilla. Sin cámara, el forward del pilot.

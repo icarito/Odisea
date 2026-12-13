@@ -10,6 +10,9 @@ const FONT_DATA := preload("res://assets/fonts/Ac437_OlivettiThin_8x16.ttf")
 var _timer: Label = null
 var _rings: Label = null
 var _status: Label = null
+var _hints: Label = null
+var _hints_time := 0.0
+var _hints_active := true
 
 func _ready() -> void:
 	layer = 10
@@ -23,6 +26,21 @@ func _ready() -> void:
 	_timer = _make_label(column, "Timer", 26)
 	_rings = _make_label(column, "Rings", 20)
 	_status = _make_label(column, "Status", 18)
+	# Glifos mínimos de control (sin frases): WASD mover · Shift turbo · E/clic derecho
+	# cuerda · rueda recoger/alargar. Se ocultan al primer movimiento o a los ~6 s.
+	_hints = Label.new()
+	_hints.name = "Hints"
+	var font := DynamicFont.new()
+	font.font_data = FONT_DATA
+	font.size = 18
+	_hints.add_font_override("font", font)
+	_hints.add_color_override("font_color", Color(0.7, 0.85, 0.95, 0.9))
+	_hints.add_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	_hints.text = "WASD  ·  Shift  ·  E / R  ·  ⤒⤓"
+	_hints.margin_left = 20
+	# Relativo al alto real del viewport (puede ser 360 en handheld), no un y fijo.
+	_hints.margin_top = get_viewport().size.y - 60
+	add_child(_hints)
 
 func _make_label(parent: Control, node_name: String, size: int) -> Label:
 	var label := Label.new()
@@ -61,7 +79,18 @@ func refresh(data: Dictionary) -> void:
 	# previo al fuego lo da el propio plasma (shell pulsante) en el mundo; el HUD refleja
 	# el estado real del ciclo.
 	var firing: bool = String(data.get("hazard_state", "vent")) == "fire"
-	_status.text = "PLASMA: %s   ·  Δv %d%%" % ["ROJO" if firing else "ámbar",
+	_status.text = "PLASMA: %s   ·  Dv %d%%" % ["ROJO" if firing else "ámbar",
 		int(round(float(data.get("dv_ratio", 0.0)) * 100.0))]
 	_status.add_color_override("font_color",
 		Color(1.0, 0.35, 0.2) if firing else Color(1.0, 0.68, 0.2))
+
+# Pista de controles: visible al entrar, se apaga al primer movimiento (`moved`) o tras
+# ~6 s. Sin frases, sólo los glifos (regla "poco texto").
+func tick_hints(dt: float, moved: bool) -> void:
+	if not _hints_active:
+		return
+	_hints_time += max(dt, 0.0)
+	if moved or _hints_time > 6.0:
+		_hints_active = false
+		if _hints != null:
+			_hints.visible = false

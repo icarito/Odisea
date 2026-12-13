@@ -72,7 +72,7 @@ func is_attached() -> bool:
 func step(
 	pilot, anchors: Array, aim_dir: Vector3, trigger_pressed: bool, dt: float,
 	reel_pressed: bool = false, pressed_prev: bool = false, jump_pressed: bool = false,
-	touch_toggle: bool = false
+	touch_toggle: bool = false, reel_dir: float = 0.0
 ) -> Dictionary:
 	var result := {
 		"attached": false, "released": false, "taut": false, "reeling": false,
@@ -121,14 +121,24 @@ func step(
 		result["length"] = rope.get_rope_length()
 		# SOLO velocidad: `move_and_slide` integra y respeta colisiones (nunca se
 		# reubica `global_transform.origin`, que atravesaba domos y pisos).
-		if reel_pressed:
-			var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
-				rope.get_anchor(), rope.get_rope_length(), dt)
-			rope.set_rope_length(float(reeling["length"]))
-			_write_velocity(pilot, reeling["velocity"])
-			result["reeling"] = true
-			result["taut"] = bool(reeling["taut"])
-			result["length"] = rope.get_rope_length()
+		if reel_pressed or abs(reel_dir) > EPSILON:
+			if reel_dir > 0.0:
+				# Alargar: sólo sube la longitud (respeta reel_speed del traje), sin cambiar
+				# la velocidad. Acotado a max_len.
+				var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
+				var extended: float = rope.get_rope_length() + speed * dt
+				rope.set_rope_length(min(extended, float(rope.max_len)))
+				result["reeling"] = true
+				result["length"] = rope.get_rope_length()
+			else:
+				# Recoger: reel_velocity acorta y tira hacia el anclaje (sólo velocidad).
+				var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
+					rope.get_anchor(), rope.get_rope_length(), dt)
+				rope.set_rope_length(float(reeling["length"]))
+				_write_velocity(pilot, reeling["velocity"])
+				result["reeling"] = true
+				result["taut"] = bool(reeling["taut"])
+				result["length"] = rope.get_rope_length()
 		else:
 			var swung: Dictionary = RopeScript.swing_velocity(
 				position, _velocity_of(pilot), rope.get_anchor(), rope.get_rope_length(),

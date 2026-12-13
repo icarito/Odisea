@@ -23,6 +23,7 @@ const LINE_COLOR := Color(0.55, 0.78, 0.9, 0.22)
 
 var _rings: Array = []          # [{node, material, index}]
 var _next_marker: Sprite3D = null
+var _bolt_highlight: MeshInstance = null
 var _next_line: MeshInstance = null
 var _next_line_mesh: CubeMesh = null
 var _next_line_material: SpatialMaterial = null
@@ -114,6 +115,27 @@ func _build_next_marker() -> void:
 	_next_marker.modulate = NEXT_RING
 	_next_marker.visible = false
 	add_child(_next_marker)
+	# Resaltado del perno bajo el crosshair (antes de enganchar): anillo tenue que se pega
+	# al perno objetivo cuando la cuerda puede engancharlo.
+	_bolt_highlight = MeshInstance.new()
+	_bolt_highlight.name = "BoltHighlight"
+	var ring := TorusMesh.new()
+	ring.inner_radius = 1.6
+	ring.outer_radius = 1.9
+	ring.rings = 20
+	ring.ring_segments = 8
+	var hl_mat := SpatialMaterial.new()
+	hl_mat.flags_unshaded = true
+	hl_mat.flags_no_depth_test = true
+	hl_mat.albedo_color = Color(0.55, 1.0, 0.9, 1.0)
+	hl_mat.emission_enabled = true
+	hl_mat.emission = Color(0.55, 1.0, 0.9)
+	hl_mat.emission_energy = 2.0
+	ring.material = hl_mat
+	_bolt_highlight.mesh = ring
+	_bolt_highlight.visible = false
+	_bolt_highlight.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+	add_child(_bolt_highlight)
 
 # --- Peligros: plasma cíclico con aviso ámbar → fuego rojo/blanco ---
 
@@ -257,6 +279,21 @@ func anchors() -> Array:
 		if anchor is Spatial:
 			out.append((anchor as Spatial).global_transform.origin)
 	return out
+
+# Muestra un anillo en el perno que el crosshair tiene como objetivo (o lo oculta si no
+# hay ninguno al alcance/alineado). Presentación pura; no altera el enganche.
+func set_bolt_target(target: Dictionary) -> void:
+	if _bolt_highlight == null:
+		return
+	if bool(target.get("hit", false)):
+		_bolt_highlight.visible = true
+		_bolt_highlight.global_transform.origin = target.get("anchor_position", Vector3.ZERO)
+	else:
+		_bolt_highlight.visible = false
+
+func hide_bolt_target() -> void:
+	if _bolt_highlight != null:
+		_bolt_highlight.visible = false
 
 func is_plasma_firing() -> bool:
 	return not _plasma.empty() and _plasma["core"].visible
