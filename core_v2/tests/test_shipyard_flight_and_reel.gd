@@ -156,3 +156,62 @@ func test_reel_notch_is_consumed_once_per_tick_deterministically() -> void:
 		scene.free()
 	# Igual entrada => igual longitud (determinista).
 	assert_float(lengths[0]).is_equal(lengths[1])
+
+# Orden real de _input en Godot 3: el Pilot (hijo) recibe el evento ANTES que la escena
+# (raíz). Se simula llamando pilot._input(ev) y luego scene._input(ev). El zoom no queda
+# colgado (la escena lo deja en 0 y consume) y la cuerda recoge.
+func test_wheel_event_pilot_first_still_reels_without_zoom() -> void:
+	var scene = _scene()
+	scene.fast_forward(1)
+	var bolts := []
+	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+		bolts.append((a as Spatial).global_transform.origin)
+	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+	scene.fast_forward(1)
+	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	scene._rope_prev_pressed = true
+	assert_bool(scene.rope_input.is_attached()).is_true()
+	var prov = scene.pilot.input_provider
+	var len0: float = scene.rope_input.get_rope().get_rope_length()
+	var ev := _wheel(BUTTON_WHEEL_UP, true)
+	scene.pilot._input(ev)   # hijo primero (puede acumular zoom)
+	scene._input(ev)         # raíz después: acumula reel y deja zoom 0
+	scene.tick(DT)
+	assert_float(float(prov.zoom_delta_accum)).override_failure_message(
+		"el zoom debe quedar en 0 aunque el Pilot procese primero").is_equal_approx(0.0, 0.001)
+	assert_float(scene.rope_input.get_rope().get_rope_length()).override_failure_message(
+		"la rueda debe recoger aun con el Pilot primero").is_less(len0)
+	Input.action_release("rope_grapple")
+	scene._rope_prev_pressed = false
+	scene.free()
+
+# Variante por el pipeline de eventos de Godot (Input.parse_input_event). En el runner
+# headless de GdUnit este despacho a _input NO se garantiza (se documenta): el test valida
+# que, tras empujar el evento y dejar correr un frame, el zoom NO queda colgado y la cuerda
+# no se alarga (recoge o queda igual). La funcionalidad exacta se cubre con el handler directo.
+func test_wheel_via_parse_input_event_does_not_leave_zoom() -> void:
+	var scene = _scene()
+	scene.fast_forward(1)
+	var bolts := []
+	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+		bolts.append((a as Spatial).global_transform.origin)
+	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+	scene.fast_forward(1)
+	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	scene._rope_prev_pressed = true
+	var prov = scene.pilot.input_provider
+	var len0: float = scene.rope_input.get_rope().get_rope_length()
+	Input.parse_input_event(_wheel(BUTTON_WHEEL_UP, true))
+	Input.parse_input_event(_wheel(BUTTON_WHEEL_UP, false))
+	yield(get_tree(), "idle_frame")
+	yield(get_tree(), "physics_frame")
+	assert_float(float(prov.zoom_delta_accum)).override_failure_message(
+		"rueda con cuerda no debe dejar zoom").is_equal_approx(0.0, 0.001)
+	assert_float(scene.rope_input.get_rope().get_rope_length()).is_less_equal(len0)
+	Input.action_release("rope_grapple")
+	scene._rope_prev_pressed = false
+	scene.free()

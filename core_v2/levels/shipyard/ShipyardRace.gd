@@ -445,8 +445,11 @@ func tick(dt: float) -> void:
 	_poll_restart()
 
 func _input(event: InputEvent) -> void:
-	# Rueda CON cuerda enganchada = reel (y sin zoom): se consume el evento antes de que
-	# PlayerControllerV2._input lo convierta en zoom. Sin cuerda, la rueda queda para zoom.
+	# Rueda CON cuerda enganchada = reel (y sin zoom). OJO con el orden: en Godot 3 el _input
+	# de un nodo hijo (el Pilot) puede ejecutarse ANTES que el de este nodo raíz, así que NO se
+	# asume "consumir antes". Lo que evita el zoom es: (a) se marca el evento como handled y
+	# (b) se deja zoom_delta_accum = 0 al final; aunque el Pilot ya haya acumulado zoom, este
+	# handler lo descarta en el mismo frame. Sin cuerda, la rueda queda para zoom.
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	if not rope_input.is_attached():
