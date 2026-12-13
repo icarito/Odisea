@@ -22,6 +22,7 @@ extends Spatial
 # Legibilidad: el kit enmarca por DEBAJO/LATERAL; nada entra en el cilindro libre de 3 m
 # de cada aro. Sin luces dinámicas: sol direccional de la escena + emisión horneada.
 
+const GreyboxScript = preload("res://core_v2/levels/shipyard/ShipyardGreybox.gd")
 const ART_DIR := "res://core_v2/levels/shipyard/art/"
 const HULL_SIDE := 58.0        # igual que el StaticBody del greybox (HullKnee_L/R)
 const HULL_DROP := 18.0        # misma profundidad que el colisionador del greybox
@@ -65,12 +66,24 @@ func _configure_sun() -> void:
 	sun.transform = Transform(basis, sun.transform.origin)
 	sun.light_energy = 1.7
 	sun.light_color = Color(1.0, 0.96, 0.90)
-	# Contraste luz-sombra: el sol proyecta sombras sobre el casco y el andamio (la columna
-	# de luz viene de un ángulo alto). Cuesta un pase de sombra; se compensa con pocas luces.
-	sun.shadow_enabled = true
+	# Contraste luz-sombra SOLO fuera del tier LOW. GLES3VendorGate apaga las sombras al
+	# entrar el nodo, pero el Sun ya entró antes que este `build()`; reactivarlas en LOW
+	# (Anbernic/Mali G31) provocó faults y caídas de fps. El gate manda: si es LOW, no sombra.
+	var gate: Node = get_node_or_null("/root/GLES3VendorGate")
+	var low_tier: bool = gate != null and gate.has_method("is_low_tier") and bool(gate.is_low_tier())
+	sun.shadow_enabled = not low_tier
+	# El arte es el único dueño del ambient de la pista (ShipyardRace ya no lo pisa).
+	_apply_ambient(0.95, low_tier)
+
+# Ambient de la pista (única fuente de relleno). Se usa SOLO ambient, no una 2ª luz
+# direccional: una segunda luz agrega un pase de iluminación a toda la geometría y duplicaba
+# los vértices visibles (rompía el presupuesto ≤200k). El ambient levanta la cara en sombra
+# del casco sin ese costo; el sol (1 pase, con sombra fuera de LOW) da el contraste.
+func _apply_ambient(energy: float, _low_tier: bool) -> void:
 	var env := get_parent().get_node_or_null("WorldEnvironment")
 	if env != null and env.environment != null:
-		env.environment.ambient_light_energy = 0.55
+		env.environment.ambient_light_energy = energy
+		env.environment.ambient_light_color = Color(0.5, 0.58, 0.72)
 
 # --- Materiales / mallas -------------------------------------------------------------
 
@@ -191,11 +204,15 @@ func _build_route_dressing(track: Dictionary) -> void:
 			_place("robot_arm", Transform(deck_basis, arm_at))
 		var lamp_at: Vector3 = deck_at - side * 1.2
 		_place("work_lamp", Transform(Basis(-side, Vector3.UP, fwd), lamp_at))
-		# Foco de obra: cabeza a ~3 m; el haz apunta a la ruta (hacia el aro).
-		_lamp_cones.append({"origin": lamp_at + Vector3.UP * 3.0, "dir": (c - lamp_at).normalized()})
+		# Foco de obra: la cabeza está a ~3 m; el haz alumbra la PASARELA (el área de trabajo),
+		# apuntando hacia abajo y un poco hacia el aro. Nunca apunta a través del aro: el cono
+		# queda del lado de la pasarela y jamás cruza el volumen de paso de un aro.
+		var lamp_head: Vector3 = lamp_at + Vector3.UP * 3.0
+		_lamp_cones.append({"origin": lamp_head, "dir": (deck_at - lamp_head + side * 0.4).normalized(), "len": 5.0})
 		if i in [2, 6, 8]:
-			# Foco del pórtico colgando: apunta hacia abajo/hacia la ruta.
-			_lamp_cones.append({"origin": crane_at + Vector3(0.0, 10.4, 0.0), "dir": (c - crane_at).normalized()})
+			# Foco del pórtico colgando: alumbra la la pasarela/lado del andamio, hacia abajo.
+			var crane_lamp: Vector3 = crane_at + Vector3(0.0, 10.4, 0.0)
+			_lamp_cones.append({"origin": crane_lamp, "dir": (deck_at - crane_lamp).normalized(), "len": 7.0})
 
 # --- MultiMesh: vigas repetidas -------------------------------------------------------
 
@@ -425,26 +442,27 @@ func _build_light_cones() -> void:
 	var shader: Shader = load("res://core_v2/levels/shipyard/shaders/shipyard_lightcone.shader")
 	if shader == null:
 		return
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.1
-	mesh.bottom_radius = 1.7
-	mesh.height = 16.0
-	mesh.radial_segments = 10
-	mesh.rings = 1
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	mesh.material = mat
 	for cone in _lamp_cones:
 		var origin: Vector3 = cone["origin"]
 		var dir: Vector3 = cone["dir"]
+		var length: float = float(cone.get("len", 5.0))
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.08        # ápice en +Y (en el foco)
+		mesh.bottom_radius = 1.15     # base (se abre hacia el área iluminada)
+		mesh.height = length
+		mesh.radial_segments = 10
+		mesh.rings = 1
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.set_shader_param("cone_height", length)
+		mesh.material = mat
 		var mi := MeshInstance.new()
 		mi.mesh = mesh
-		# El cilindro va de -Y (base) a +Y (ápice-top); queremos ápice en el foco.
-		# Orientamos +Y hacia -dir (el cono se abre en la dirección del haz).
-		var up := -dir
-		var basis := Transform.IDENTITY.looking_at(up, Vector3.UP).basis
-		# El mesh se centra: desplazamos medio alto en la dirección del haz.
-		var center := origin + dir * (mesh.height * 0.5)
+		# CylinderMesh: +Y = ápice (top_radius). Queremos el ápice EN el foco y la base hacia
+		# donde alumbra (dir). Entonces +Y local debe apuntar hacia atrás del haz (-dir):
+		# align_y(-dir). El centro va medio alto delante del foco, a lo largo de dir.
+		var basis := GreyboxScript.align_y(-dir)
+		var center := origin + dir * (length * 0.5)
 		mi.transform = Transform(basis, center)
 		mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 		mi.material_override = mat

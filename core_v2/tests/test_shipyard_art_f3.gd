@@ -175,8 +175,42 @@ func test_art_does_not_intrude_ring_cylinders() -> void:
 				worst_ring = int(ring["index"])
 	assert_float(worst).override_failure_message(
 		"kit entra en el paso del aro %d (d=%.2f m)" % [worst_ring, worst]).is_greater_equal(4.0)
+	# Los conos de luz tampoco pueden meterse en el volumen de paso de un aro: se muestrea el
+	# eje del cono (ápice→base). Si un foco apunta a través de un aro, este test lo frena.
+	var cones = art.get_node_or_null("ArtLightCones")
+	if cones != null:
+		for cone in cones.get_children():
+			var t: Transform = (cone as MeshInstance).global_transform
+			var half: float = (cone as MeshInstance).mesh.height * 0.5
+			# Eje local +Y (ápice) → -Y (base); se muestrea de ápice a base en mundo.
+			for k in range(0, 11):
+				var t01 := float(k) / 10.0
+				var p: Vector3 = t.origin + t.basis.y * (half * (1.0 - 2.0 * t01))
+				for ring in rings:
+					var c: Vector3 = ring["position"]
+					assert_float(p.distance_to(c)).override_failure_message(
+						"cono de luz cruza el paso del aro %d" % int(ring["index"])
+					).is_greater(4.0)
 	remove_child(scene)
 	scene.free()
+
+func test_sun_shadows_disabled_in_low_tier() -> void:
+	# P1: en tier LOW (Anbernic/Mali G31) el sol NO puede proyectar sombras (faults + fps).
+	# El gate apaga sombras al entrar el nodo, pero el Sun entra antes que ShipyardArt.build();
+	# el arte no debe reactivarlas. Se fuerza el gate a LOW y se reconstruye la escena.
+	var gate = get_node_or_null("/root/GLES3VendorGate")
+	assert_object(gate).is_not_null()
+	var prev := bool(gate.force_gate)
+	gate.force_gate = true
+	var scene = load(ScenePath).instance()
+	add_child(scene)
+	var sun = scene.get_node_or_null("Sun")
+	assert_object(sun).is_not_null()
+	assert_bool((sun as DirectionalLight).shadow_enabled).override_failure_message(
+		"el sol tiene sombras en tier LOW (debe respetar GLES3VendorGate)").is_false()
+	remove_child(scene)
+	scene.free()
+	gate.force_gate = prev
 
 func _visible_meshes(n: Node) -> int:
 	var c := 0

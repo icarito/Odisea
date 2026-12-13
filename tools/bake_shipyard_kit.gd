@@ -143,12 +143,10 @@ func _make_pbr(mat_name: String, spec: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load(PBR_SHADER)
 	m.set_shader_param("albedo_tex", load(spec["diff"] % "diff"))
-	m.set_shader_param("normal_tex", load(spec["nor"] % "nor"))
 	m.set_shader_param("tex_scale", 1.0 / float(spec["scale"]))
 	m.set_shader_param("metallic", spec["metallic"])
 	m.set_shader_param("roughness", spec["rough"])
 	m.set_shader_param("tint", spec["tint"])
-	m.set_shader_param("normal_strength", 1.0)
 	return m
 
 

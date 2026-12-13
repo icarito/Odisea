@@ -34,19 +34,23 @@ void vertex() {
 		- CAMERA_MATRIX[3].xyz);
 }
 
+// Estrella como punto REDONDO dentro de su celda: distancia al centro de la celda (derivado
+// de la posición fract) da un disco suave, en vez de un cuadrado por celda entera.
+float star_layer(vec3 dir, float cell, float threshold, float radius) {
+	vec3 p = dir * cell;
+	vec3 f = fract(p) - 0.5;
+	float d = length(f);
+	float h = hash(floor(p));
+	float present = step(threshold, h);
+	return present * smoothstep(radius, 0.0, d) * (0.5 + 0.5 * h);
+}
+
 void fragment() {
 	vec3 dir = normalize(sky_dir);
 	float stars = 0.0;
-	vec3 c1 = floor(dir * 220.0);
-	float h1 = hash(c1);
-	if (h1 > star_density) {
-		stars += smoothstep(0.0, 0.6, (h1 - star_density) / (1.0 - star_density));
-	}
-	vec3 c2 = floor(dir * 90.0 + 13.0);
-	float h2 = hash(c2);
-	if (h2 > 0.99955) {
-		stars += 0.7 * smoothstep(0.0, 0.5, (h2 - 0.99955) / 0.00045);
-	}
+	stars += star_layer(dir, 220.0, star_density, 0.12) * 0.9;
+	stars += star_layer(dir + 0.37, 130.0, 0.99955, 0.10) * 0.7;
+	stars += star_layer(dir - 0.61, 70.0, 0.9998, 0.08) * 0.5;
 	float g = clamp(-dir.y * 0.5 + 0.5, 0.0, 1.0);
 	vec3 base = mix(deep_color.rgb, horizon_color.rgb, g * g);
 	vec3 pdir = normalize(planet_dir);

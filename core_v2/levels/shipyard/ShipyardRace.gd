@@ -123,9 +123,8 @@ func _build_world() -> void:
 	art.name = "ShipyardArt"
 	add_child(art)
 	art.build(track)
-	var env := get_node_or_null("WorldEnvironment")
-	if env != null and env.environment != null:
-		env.environment.ambient_light_energy = 0.9
+	# El ambient/contraste de la pista lo fija ShipyardArt (_configure_sun): un solo dueño,
+	# respetando el tier (LOW) y el fill del lado del planeta.
 	course = CourseScript.new()
 	course.name = "RingCourse"
 	add_child(course)
