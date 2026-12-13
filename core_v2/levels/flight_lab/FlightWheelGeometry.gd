@@ -1,21 +1,24 @@
 extends StaticBody
 
 # Dimensiones en el marco corrotante de SpinFrame. El eje atraviesa XY=(0,0).
-const CENTER := Vector3(0, 0, -30)
-const FLOOR_RADIUS := 12.0
-# Techo a 4.3: el salto a 8 rpm sube la camara de tercera persona hasta r=5.22 (pies a 8.12,
-# medido sin techo); 4.3 deja 0.92 m libres, 0.62 m tras el radio de camara (~0.3).
-const CEILING_RADIUS := 4.3
+# Centro a 120 m del spawn: la estacion (R=50) entra entera en la vista inicial.
+const CENTER := Vector3(0, 0, -120)
+const FLOOR_RADIUS := 50.0
+# Altura de galeria (suelo-techo) y ancho axial: el corte es relativo al suelo.
+const GALLERY_HEIGHT := 7.7
+const CEILING_RADIUS := FLOOR_RADIUS - GALLERY_HEIGHT
 const HALF_DEPTH := 3.0
-const SEGMENTS := 32
+const SEGMENTS := 96
 # Palanca y anclajes viven justo delante de la cara frontal (+Z), en el borde del acceso.
-const LEVER_MOUNT := Vector3(0, -10.55, CENTER.z + HALF_DEPTH + 0.55)
+const LEVER_HEIGHT := 1.45
+const LEVER_MOUNT := Vector3(0, -(FLOOR_RADIUS - LEVER_HEIGHT), CENTER.z + HALF_DEPTH + 0.55)
 const ANCHOR_RADIUS := (FLOOR_RADIUS + CEILING_RADIUS) * 0.5
 const ANCHOR_Z_OFFSET := HALF_DEPTH + 0.65
 const SHELL_THICKNESS := 0.28
 
 static func is_front_open(index: int) -> bool:
-	return index >= 23 and index <= 25
+	# Tres tramos centrados en el fondo (-Y) de la cara frontal.
+	return abs(index - SEGMENTS * 3 / 4) <= 1
 
 func build() -> Array:
 	var metal := SpatialMaterial.new()
@@ -40,7 +43,7 @@ func build() -> Array:
 		# Tres tramos abiertos hacia el piloto en la parte baja de la cara frontal.
 		if not is_front_open(index):
 			_add_wall(basis, radial, HALF_DEPTH, metal)
-		if index % 8 == 0:
+		if index % (SEGMENTS / 4) == 0:
 			var anchor: Vector3 = CENTER + radial * ANCHOR_RADIUS + Vector3.BACK * ANCHOR_Z_OFFSET
 			anchors.append(anchor)
 			_add_anchor(anchor, basis, beacon, safety)

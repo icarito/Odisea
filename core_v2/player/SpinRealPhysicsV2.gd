@@ -22,6 +22,8 @@ export(float) var spin_thruster_dv_max := 18.0
 # 1.0 = histórico (Ark Run/F0). >1 responde más rápido (Ágil); <1 más lento (Pesado).
 export(float) var spin_thruster_rate_scale := 1.0
 export(float) var spin_snap := 0.25
+# > 0: altura de salto en metros a gravedad local (0 = impulso historico jump_force).
+export(float) var spin_jump_height := 0.0
 var flight_controls_enabled := false
 # Optional driver for experiments with a mechanical spin-up/down.
 var spin_frame_driver: Node = null
@@ -217,6 +219,9 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 		# (move_and_slide_with_snap anularia el impulso contra el piso).
 		var acrobatic: bool = bool(controller.get("is_acrobatic_ready"))
 		var force: float = jump_logic.acrobatic_jump_force if acrobatic else jump_logic.jump_force
+		if spin_jump_height > 0.0:
+			# Impulso fisico: v = sqrt(2 g h) con la gravedad centrifuga local (no el de zero-G).
+			force = min(force, sqrt(2.0 * centrifugal_strength(position) * spin_jump_height))
 		controller.velocity += up * (force - controller.velocity.dot(up))
 		if acrobatic:
 			var planar: Vector3 = controller.velocity - up * controller.velocity.dot(up)
@@ -262,6 +267,12 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	_was_grounded = grounded_now or (not jumped and _air_landed)
 	_air_landed = false
 	controller.set("_jump_was_pressed", jump_pressed)
+	if is_instance_valid(spin_frame_driver) and spin_frame_driver.has_method("trace_tick"):
+		# Solo observacion: no muta la simulacion.
+		var branch := "jump" if jumped else ("grounded" if grounded else "air")
+		spin_frame_driver.trace_tick(controller, {"branch": branch, "probe": grounded,
+			"was_gr": _was_grounded, "support": has_gravity_support(controller.global_transform.origin),
+			"g": centrifugal_strength(controller.global_transform.origin)})
 func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: Vector3, view: Basis) -> void:
 	var movement_logic = controller.get("movement_logic")
 	if movement_logic == null or not is_instance_valid(movement_logic): return

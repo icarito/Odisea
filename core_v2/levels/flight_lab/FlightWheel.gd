@@ -5,9 +5,14 @@ const RopeInput = preload("res://core_v2/player/traversal/SpinRopeInputV2.gd")
 const GravityModes = preload("res://core_v2/systems/GravityModes.gd")
 const GalleryGeometry = preload("res://core_v2/levels/flight_lab/FlightWheelGeometry.gd")
 const LeverScene = preload("res://core_v2/props/controls/LeverV2.tscn")
-const MAX_RPM := 8.0
-const RAMP_SECONDS := 12.0
-const MAX_OMEGA := MAX_RPM * TAU / 60.0
+# Gravedad objetivo en el suelo (0.86 g): omega = sqrt(g / R) segun el radio del suelo.
+const TARGET_G := 8.422
+const MAX_OMEGA := sqrt(TARGET_G / GalleryGeometry.FLOOR_RADIUS)
+const MAX_RPM := MAX_OMEGA * 60.0 / TAU
+const RAMP_SECONDS := 20.0
+# Salto realista: impulso v=sqrt(2 g h) con g centrifuga local; h=0.7 da un apex medido de ~1.45 m
+# en el marco rotante (la centrifuga cae al subir y actua Coriolis).
+const JUMP_HEIGHT := 0.7
 const SKY_YAW_DEG := 136.0
 const SkyPath := "res://assets/hdris/_unused/ringed_gas_giant_planet.hdr"
 
@@ -19,6 +24,8 @@ var _anchors := []
 var _rope: Node
 var _camera: Camera
 var _previous_grapple := false
+var _trace: File
+var _trace_ticks := 0
 
 func _ready() -> void:
 	add_to_group("replay_sync")
@@ -28,6 +35,7 @@ func _ready() -> void:
 	physics.flight_controls_enabled = true
 	physics.spin_omega = 0.0
 	physics.spin_frame_driver = self
+	physics.spin_jump_height = JUMP_HEIGHT
 	pilot.get_node("ControllerManager").set_gravity_mode(GravityModes.Mode.SPIN_REAL)
 	_camera = pilot.find_node("Camera", true, false) as Camera
 	var gallery := GalleryGeometry.new()
@@ -42,7 +50,7 @@ func _ready() -> void:
 	_build_sky()
 	_rope = RopeInput.new()
 	_rope.name = "WheelRope"
-	_rope.max_range = 65.0
+	_rope.max_range = 180.0
 	add_child(_rope)
 	_rope.set_physics_process(false)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -50,10 +58,11 @@ func _ready() -> void:
 	for device in Input.get_connected_joypads():
 		pads[str(device)] = Input.get_joy_name(device)
 	ANNAV2.register_telemetry_point("wheel_gamepads", pads)
+	_open_trace()
 	call_deferred("_report_spawn")
 
 func _report_spawn() -> void:
-	var aim_point: Vector3 = _anchors[3] + Vector3.UP * 3.0
+	var aim_point: Vector3 = GalleryGeometry.CENTER  # estacion entera en la vista inicial
 	var desired: Basis = Transform(Basis.IDENTITY, pilot.global_transform.origin).looking_at(aim_point, Vector3.UP).basis
 	var rig: Spatial = pilot.camera_rig
 	var camera_offset: Basis = rig.global_transform.basis.inverse() * _camera.global_transform.basis
@@ -78,6 +87,39 @@ func advance_spin_frame(dt: float, frame) -> float:
 			false, _previous_grapple, false, false, frame.reel_dir)
 		_previous_grapple = frame.rope_grapple
 	return angular_velocity
+
+# Registro por tick para diagnosticar en vivo (solo en la escena principal, no en tests).
+# Una linea por tick en /tmp/odisea_wheel_trace.log; ODISEA_WHEEL_TRACE=0 lo apaga.
+func _open_trace() -> void:
+	if OS.get_environment("ODISEA_WHEEL_TRACE") == "0" or get_tree().current_scene != self:
+		return
+	_trace = File.new()
+	if _trace.open("/tmp/odisea_wheel_trace.log", File.WRITE) != OK:
+		_trace = null
+
+func trace_tick(controller, info: Dictionary) -> void:
+	if _trace == null:
+		return
+	_trace_ticks += 1
+	var p: Vector3 = controller.global_transform.origin
+	var w: float = angular_velocity
+	var v: Vector3 = controller.velocity
+	var v_in: Vector3 = v + Vector3(0.0, 0.0, w).cross(p)
+	var slides := []
+	for i in range(controller.get_slide_count()):
+		var collision = controller.get_slide_collision(i)
+		slides.append(str(collision.collider.name) + "@" + str(stepify(collision.normal.dot(-Vector3(p.x, p.y, 0.0).normalized()), 0.01)))
+	var line := "t=%d w=%.4f branch=%s probe=%s was_gr=%s floor=%s support=%s g=%.2f r=%.2f p=(%.2f,%.2f,%.2f) v_rot=%.2f v_in=%.2f slides=%s rope=%s len=%.2f" % [
+		_trace_ticks, w, info["branch"], str(info["probe"]), str(info["was_gr"]), str(controller.is_on_floor()),
+		str(info["support"]), info["g"], Vector2(p.x, p.y).length(), p.x, p.y, p.z, v.length(), v_in.length(),
+		str(slides), str(_rope.is_attached()), _rope.get_rope().get_rope_length()]
+	# Etiqueta la anomalia buscada: "gravedad" (grounded/fricción) sin contacto real.
+	if info["branch"] == "grounded" and slides.empty() and not controller.is_on_floor():
+		line += " ANOMALY=grounded_no_contact"
+	_trace.store_line(line)
+	if _trace_ticks % 30 == 0:
+		_trace.flush()
+		ANNAV2.register_telemetry_point("wheel_trace", line)
 
 func allows_inertial_view() -> bool:
 	return not _rope.is_attached()
