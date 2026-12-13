@@ -26,6 +26,9 @@
 - `transit-run-autopilot.md`
   - Description: Contrato del modo asistido de Transit-Run: el piloto automático como fuente dentro de `InputProviderV2`, invariantes del relevo humano ↔ máquina y del replay, decisiones de nombres frente al plan WFC, límites conocidos.
   - Read If: Tocando `AutopilotInputV2`, el arbitraje de input del jugador, o planificando el generador WFC de ScaffoldOrbit y sus documentos de métricas.
+- `shipyard-race.md`
+  - Description: Contrato de las carreras del Astillero orbital: formato JSON de pista (schema v1, aros ordenados, ruta segura + atajo, peligro cíclico), reglas de legibilidad (siguiente aro brilla, línea, pernos como únicos anclajes), lenguaje de peligro ámbar→rojo y respawn (último aro, velocidad cero, timer sigue). Fuente: `core_v2/levels/shipyard/ShipyardTrack.gd`.
+  - Read If: Armando o editando pistas del Astillero, tocando `ShipyardRace`/`ShipyardRingCourse`/`ShipyardGreybox`, o diseñando peligros y atajos de carrera.
 - `scaffold-chunk-catalog.md`
   - Description: Contrato del catálogo de 10 chunks de andamio y su ensamblado 1D por semilla: registro de datos como fuente única, sockets como desplazamientos, invariantes de la ruta principal, desviaciones abiertas frente al brief y lo pendiente (escenas, cilindro, runtime).
   - Read If: Tocando `ScaffoldChunkRegistry`, creando escenas de chunks de andamio, o cableando la generación de tramos Transit-Run.

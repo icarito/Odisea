@@ -1,0 +1,321 @@
+{
+	"schema_version": 1,
+	"id": "andamio-01",
+	"title": "Andamio · Pernos de amarre",
+	"zone": "andamiaje",
+	"length_m": 410.0,
+	"gravity_mode": "SPIN_REAL",
+	"player_up": [
+		0,
+		1,
+		0
+	],
+	"spawn": {
+		"position": [
+			6,
+			0,
+			28
+		],
+		"forward": [
+			0,
+			0,
+			-1
+		]
+	},
+	"rings": [
+		{
+			"index": 1,
+			"position": [
+				12,
+				0,
+				0
+			],
+			"radius": 7.0,
+			"forward": [
+				0,
+				0,
+				-1
+			],
+			"route": "main"
+		},
+		{
+			"index": 2,
+			"position": [
+				26,
+				4,
+				-36
+			],
+			"radius": 7.0,
+			"forward": [
+				0.36,
+				0.11,
+				-0.93
+			],
+			"route": "main"
+		},
+		{
+			"index": 3,
+			"position": [
+				36,
+				12,
+				-72
+			],
+			"radius": 7.0,
+			"forward": [
+				0.27,
+				0.22,
+				-0.93
+			],
+			"route": "main"
+		},
+		{
+			"index": 4,
+			"position": [
+				14,
+				16,
+				-92
+			],
+			"radius": 7.0,
+			"forward": [
+				-0.95,
+				0.17,
+				-0.24
+			],
+			"route": "main"
+		},
+		{
+			"index": 5,
+			"position": [
+				-12,
+				12,
+				-106
+			],
+			"radius": 7.0,
+			"forward": [
+				-0.26,
+				-0.2,
+				-0.94
+			],
+			"route": "shortcut"
+		},
+		{
+			"index": 6,
+			"position": [
+				-28,
+				4,
+				-136
+			],
+			"radius": 7.0,
+			"forward": [
+				-0.25,
+				-0.12,
+				-0.96
+			],
+			"route": "main"
+		},
+		{
+			"index": 7,
+			"position": [
+				-40,
+				8,
+				-172
+			],
+			"radius": 7.0,
+			"forward": [
+				-0.18,
+				0.15,
+				-0.97
+			],
+			"route": "main"
+		},
+		{
+			"index": 8,
+			"position": [
+				-24,
+				16,
+				-204
+			],
+			"radius": 7.0,
+			"forward": [
+				0.62,
+				0.27,
+				-0.74
+			],
+			"route": "main"
+		},
+		{
+			"index": 9,
+			"position": [
+				0,
+				18,
+				-226
+			],
+			"radius": 7.0,
+			"forward": [
+				0.78,
+				0.05,
+				-0.62
+			],
+			"route": "main"
+		},
+		{
+			"index": 10,
+			"position": [
+				8,
+				8,
+				-252
+			],
+			"radius": 8.0,
+			"forward": [
+				0.28,
+				-0.35,
+				-0.89
+			],
+			"route": "main"
+		}
+	],
+	"routes": [
+		{
+			"id": "main",
+			"kind": "main",
+			"waypoints": [
+				[
+					6,
+					0,
+					28
+				],
+				[
+					12,
+					0,
+					0
+				],
+				[
+					26,
+					4,
+					-36
+				],
+				[
+					36,
+					12,
+					-72
+				],
+				[
+					14,
+					16,
+					-92
+				],
+				[
+					-12,
+					12,
+					-106
+				],
+				[
+					-28,
+					4,
+					-136
+				],
+				[
+					-40,
+					8,
+					-172
+				],
+				[
+					-24,
+					16,
+					-204
+				],
+				[
+					0,
+					18,
+					-226
+				],
+				[
+					8,
+					8,
+					-252
+				]
+			]
+		},
+		{
+			"id": "shortcut_plasma",
+			"kind": "shortcut",
+			"waypoints": [
+				[
+					12,
+					0,
+					0
+				],
+				[
+					26,
+					4,
+					-36
+				],
+				[
+					36,
+					12,
+					-72
+				],
+				[
+					14,
+					16,
+					-92
+				],
+				[
+					-12,
+					12,
+					-106
+				],
+				[
+					0,
+					12,
+					-112
+				],
+				[
+					-28,
+					4,
+					-136
+				],
+				[
+					-40,
+					8,
+					-172
+				],
+				[
+					-24,
+					16,
+					-204
+				],
+				[
+					0,
+					18,
+					-226
+				],
+				[
+					8,
+					8,
+					-252
+				]
+			]
+		}
+	],
+	"hazards": [
+		{
+			"id": "plasma_andamio",
+			"type": "cyclic",
+			"center": [
+				0,
+				12,
+				-112
+			],
+			"radius": 3.2,
+			"period": 4.0,
+			"fire_fraction": 0.45,
+			"offset": 0.0
+		}
+	],
+	"medals": {
+		"bronze": 95.0,
+		"silver": 78.0,
+		"gold": 62.0
+	}
+}

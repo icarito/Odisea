@@ -1,0 +1,67 @@
+extends CanvasLayer
+
+# FD-326 F0 — HUD mínimo del Astillero (greybox). Timer, récord, aro N/10, estado del
+# peligro y Δv. Presentación pura: lee `ArkRunRaceController`; no toca gameplay.
+# F2 reemplaza esto con el HUD de carreras (top bar y resultados). No comparte archivos
+# con el HUD de Ark Run (F1).
+
+const FONT_DATA := preload("res://assets/fonts/Ac437_OlivettiThin_8x16.ttf")
+
+var _timer: Label = null
+var _rings: Label = null
+var _status: Label = null
+
+func _ready() -> void:
+	layer = 10
+	var column := VBoxContainer.new()
+	column.name = "Column"
+	column.rect_min_size = Vector2(260, 0)
+	column.add_constant_override("separation", 4)
+	column.margin_left = 20
+	column.margin_top = 18
+	add_child(column)
+	_timer = _make_label(column, "Timer", 26)
+	_rings = _make_label(column, "Rings", 20)
+	_status = _make_label(column, "Status", 18)
+
+func _make_label(parent: Control, node_name: String, size: int) -> Label:
+	var label := Label.new()
+	label.name = node_name
+	var font := DynamicFont.new()
+	font.font_data = FONT_DATA
+	font.size = size
+	label.add_font_override("font", font)
+	label.add_color_override("font_color", Color(0.82, 0.95, 1.0))
+	label.add_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	label.add_constant_override("shadow_offset_x", 2)
+	label.add_constant_override("shadow_offset_y", 2)
+	parent.add_child(label)
+	return label
+
+# `data`: {race, ring_index, ring_total, hazard_state, dv_ratio, finished}
+func refresh(data: Dictionary) -> void:
+	var race = data.get("race")
+	var running: bool = race != null and bool(race.running)
+	var t: float = float(race.t_run) if race != null else 0.0
+	var best: float = float(race.best_time_sec) if race != null else INF
+	var text := "%.1f s" % t
+	if not running:
+		text = "META" if bool(data.get("finished", false)) else "LISTO"
+	if best < INF:
+		text += "   ·  récord %.1f s" % best
+	_timer.text = text
+	var ring_total: int = int(data.get("ring_total", 0))
+	if bool(data.get("finished", false)):
+		_rings.text = "META  ·  %d aros" % ring_total
+	elif int(data.get("ring_index", 0)) <= 0:
+		_rings.text = "A la salida  ·  ARO 1 / %d" % ring_total
+	else:
+		_rings.text = "ARO %d / %d" % [int(data.get("ring_index", 0)), ring_total]
+	# Lenguaje de peligro (shipyard-race.md §3): vent = ámbar, fire = rojo. El aviso ámbar
+	# previo al fuego lo da el propio plasma (shell pulsante) en el mundo; el HUD refleja
+	# el estado real del ciclo.
+	var firing: bool = String(data.get("hazard_state", "vent")) == "fire"
+	_status.text = "PLASMA: %s   ·  Δv %d%%" % ["ROJO" if firing else "ámbar",
+		int(round(float(data.get("dv_ratio", 0.0)) * 100.0))]
+	_status.add_color_override("font_color",
+		Color(1.0, 0.35, 0.2) if firing else Color(1.0, 0.68, 0.2))
