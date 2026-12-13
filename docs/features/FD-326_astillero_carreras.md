@@ -140,17 +140,22 @@ luces dinámicas extra. El bake de `BakedLightmap` nativo (focos horneados con U
 como paso opcional desde el editor X11: el unwrap UV2 se hornea en los `.mesh`, pero el
 `BakedLightmap` del motor no se puede hornear en el runner headless de CI.
 
-Presupuesto (harness FD-324 §7, `tools/measure_shipyard.gd`, 1280×720, vista de carrera,
-A/B/A con warm-up de shaders):
+Presupuesto (harness FD-324 §7, `tools/measure_shipyard.gd`, 1280×720, A/B/A con warm-up
+de shaders, medido en el **viewport principal** = camino real del juego):
 
-| Medición | Draws | Vértices | FPS (PC, GLES3 headless) |
-|----------|-------|----------|--------------------------|
-| F0 greybox (antes) | 223 | 324k | ~59 |
-| F3 con arte (A) | 69 | 190k | ~58 |
-| F3 sin arte (B) | 42 | 95k | ~58 |
-| Low tier (proxy de Anbernic) | 64 | 153k | ~58 |
+| Medición | Draws | Vértices | FPS (PC, GLES3) |
+|----------|-------|----------|------------------|
+| F3 con arte (A) | 52 | 125k | ~58 |
+| F3 sin arte (B) | 36 | 57k | ~58 |
 
-Objetivo ≤150 draws / ≤200k verts / 60 fps PC: **cumplido**. La Anbernic no estaba
+Objetivo ≤150 draws / ≤200k verts / 60 fps PC: **cumplido** con margen. El arte aporta
+~16 draws y ~68k verts visibles. Cuidado al medir: un `Viewport` hijo con
+`own_world=false` renderiza ADEMÁS de la ventana y duplica los contadores de `VisualServer`;
+el harness mide en el viewport principal por eso.
+
+Export: los `.mesh`/`.material` horneados viven en `art/` (carpeta normal) y las fuentes
+`.glb` en `art/src/` (`.gdignore`). Verificado con `--export-pack`: el pck incluye los 20
+recursos de arte y ningún `.glb` (Android/web/Anbernic ven el arte). La Anbernic no estaba
 reachable en la red al medir (`angel.local`/IP sin ruta): el 30 fps de device queda
 pendiente de una pasada con el equipo conectado.
 
