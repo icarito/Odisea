@@ -198,3 +198,25 @@ func test_free_pilot_at_inertial_rest_circles_the_station_axis_at_minus_omega() 
 	# La camara entera (posicion y no solo orientacion) queda fija en el marco inercial.
 	var cam_inertial: Vector3 = Frame.to_inertial_position(cam.global_transform.origin, 1.0, wheel.spin_angle)
 	assert_vector3(cam_inertial).is_equal_approx(cam_inertial_0, Vector3(0.05, 0.05, 0.05))
+
+func test_floating_pilot_keeps_inertial_state_and_body_through_the_ramp() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	# Pies a r=11.19 (0.8 m del suelo), lejos de la palanca; el techo queda por encima de la cabeza.
+	var start := Vector3(4.0, -10.45, -29.5)
+	pilot.global_transform.origin = start
+	pilot.velocity = Vector3.ZERO
+	wheel.rotation_lever.interact()
+	_fly(pilot, 5)
+	var body_0: Basis = Basis(Vector3.BACK, wheel.spin_angle) * pilot.global_transform.basis
+	for second in range(17):
+		_fly(pilot, 60)
+		var o: Vector3 = pilot.global_transform.origin
+		var w: float = wheel.angular_velocity
+		var v_inertial: Vector3 = pilot.velocity + Vector3(0.0, 0.0, w).cross(o)
+		assert_float(v_inertial.length()).is_less(0.02)
+		assert_vector3(Frame.to_inertial_position(o, 1.0, wheel.spin_angle)).is_equal_approx(start, Vector3(0.05, 0.05, 0.05))
+		var body: Basis = Basis(Vector3.BACK, wheel.spin_angle) * pilot.global_transform.basis
+		assert_vector3(body.y).is_equal_approx(body_0.y, Vector3(0.01, 0.01, 0.01))
+		assert_vector3(body.z).is_equal_approx(body_0.z, Vector3(0.01, 0.01, 0.01))

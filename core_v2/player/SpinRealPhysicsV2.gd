@@ -176,17 +176,23 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	var position: Vector3 = controller.global_transform.origin
 	var up: Vector3 = update_up(position)
 	var incoming_velocity: Vector3 = controller.velocity
+	var grounded: bool = _probe_ground(controller)
 	if flight_controls_enabled:
-		var alignment: float = smoothstep(0.0, FULL_ALIGNMENT_GRAVITY, centrifugal_strength(position))
-		controller.global_transform.basis = align_capsule_basis(
-			controller.global_transform.basis, up, dt * alignment)
+		if grounded or not _inertial_view_allowed():
+			var alignment: float = smoothstep(0.0, FULL_ALIGNMENT_GRAVITY, centrifugal_strength(position))
+			controller.global_transform.basis = align_capsule_basis(
+				controller.global_transform.basis, up, dt * alignment)
+		else:
+			# Libre: el cuerpo conserva su orientacion inercial (sin enderezado radial).
+			var omega_mid: float = 0.5 * (_previous_spin_omega + spin_omega)
+			controller.global_transform.basis = (Basis(Vector3.BACK, -omega_mid * dt) \
+				* controller.global_transform.basis).orthonormalized()
 	else:
 		controller.global_transform.basis = align_capsule_basis(
 			controller.global_transform.basis, up, dt, SpinFrameScript.r_perp(position).length())
 	var move_input: Vector2 = input.move_vec if input != null else Vector2.ZERO
 	var jump_pressed: bool = input != null and input.jump
 	var jump_logic = controller.get("jump_logic")
-	var grounded: bool = _probe_ground(controller)
 	if grounded:
 		_apply_planar_input(controller, dt, input, move_input, up, view)
 		if jump_logic != null:
