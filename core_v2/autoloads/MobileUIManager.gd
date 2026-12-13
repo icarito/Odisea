@@ -102,10 +102,13 @@ func _input(event: InputEvent) -> void:
 			_activate_touch()
 		_suspend_mouse_capture()
 		# Lección X11 (grab del puntero secuestra la secuencia táctil y se pierden los releases):
-		# al apoyar un dedo, cualquier tecla/pad que quedó trabado como "sostenido" se libera, si
-		# no la carrera queda con salto/cuerda/propulsor apretados para siempre.
-		_release_stale_hardware_actions()
+		# al APOYAR un dedo nuevo (ScreenTouch press), cualquier tecla/pad que quedó trabado como
+		# "sostenido" se libera. NO en cada ScreenDrag: un arrastre del dedo que sostiene un botón
+		# (p. ej. PROPULSOR) llegaría acá y soltaría su acción, dejándolo apretado en pantalla pero
+		# sin efecto. El provider además salta las acciones que un botón mantiene explícitamente.
 		if event is InputEventScreenTouch:
+			if event.pressed:
+				_release_stale_hardware_actions()
 			_track_clear_tap(event, was_touch_active)
 			_reinject_first_touch(event, ui_was_visible)
 	elif event is InputEventMouseMotion and _is_touch_active and not _is_mobile:

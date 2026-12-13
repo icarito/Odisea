@@ -9,7 +9,7 @@ extends Node
 const SpinFrame = preload("res://core_v2/systems/SpinFrame.gd")
 
 const DETONATION_SEC := 3.0; const HUD_INTERVAL := 0.1
-const RESTART_KEYS := [KEY_BACKSPACE, KEY_F5]; const SLICE_HALF := 1000.0
+const SLICE_HALF := 1000.0
 const FLIGHT_SPRING_LENGTH := 22.0; const GROUND_SPRING_LENGTH := 5.0; const SPRING_LERP_SPEED := 3.0
 # La cuerda apunta +20 grados por encima de la mirada de camara para no elegir
 # anclajes demasiado bajos en el campo visual (feedback de playtest).
@@ -31,7 +31,6 @@ var feedback = null
 var _tick_time := 0.0
 var _detonation_timer := 0.0
 var _hud_accum := 0.0
-var _restart_held := false
 var _spring_arm = null
 var _base_spring_length := 4.0
 var _device := "keyboard"
@@ -221,26 +220,19 @@ func _update_race(dt: float, pilot) -> void:
 		wiring.race.update_ghost_visual(wiring.race.t_run)
 
 func _poll_restart() -> void:
-	# F1: el mapa oficial publica `restart_last_ring` / `restart_total` en el proveedor (con la
-	# misma capa de input que el resto del mapa). Las teclas viejas siguen como respaldo mientras
-	# la escena de F0 no adopte el flanco oficial. El touch RESTART del esquema de carrera
-	# sintetiza `restart_last_ring` (TOUCH-ONCE), así el mismo camino vale para los 3 dispositivos.
+	# F1: el mapa oficial publica `restart_last_ring` (Backspace/L1) y `restart_total` (F5/R1) en
+	# el proveedor, que ya detecta el flanco (Backspace/F5 también son esas acciones; el touch
+	# RESTART sintetiza `restart_last_ring`). Un solo camino, un solo reinicio por pulsación: se
+	# quitó el fallback crudo de teclas, que duplicaba el disparo (el flanco del proveedor reinicia
+	# y, en el tick siguiente, la tecla todavía apretada volvía a disparar restart_run()).
 	var provider = _input_provider(slice.pilot)
-	var intent := ""
-	if provider != null and provider.has_method("take_restart_intent"):
-		intent = provider.take_restart_intent()
+	if provider == null or not provider.has_method("take_restart_intent"):
+		return
+	var intent := String(provider.take_restart_intent())
 	if intent == "total":
 		restart_run()
-		return
-	if intent == "last_ring":
+	elif intent == "last_ring":
 		restart_from_last_ring()
-		return
-	var held: bool = false
-	for key in RESTART_KEYS:
-		held = held or Input.is_key_pressed(key)
-	if held and not _restart_held:
-		restart_run()
-	_restart_held = held
 
 # F1: pedido de "reiniciar desde el último aro". Sin el sistema de checkpoints (F0) equivale al
 # reinicio de la corrida: el hook queda listo para que el loader de aros lo conecte.

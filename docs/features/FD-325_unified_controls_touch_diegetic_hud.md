@@ -225,7 +225,7 @@ conflictos y agrega el esquema táctil de carrera standalone.
 |--------|---------------|----------|--------|
 | `run` (sprint) | `Shift` (phys 16777237) | **Lo mismo que el propulsor**: mantener Shift aceleraba *y* empujaba. El sprint del slice ya vive en la deflexión del stick. | `Shift` fuera de `run`; `run` queda solo con `L3` (dirección, botón 8) |
 | `thruster_boost` | `Shift`, `Q`, `L2`(btn), `JOY_ANALOG_L2` | Bien, pero compartía `Shift` con `run`; `JOY_ANALOG_L2==6` en el enum no es el eje del gatillo (eje real = 4) | Se conserva `Shift`/`Q`/`L2`/eje 4; documentado que el eje del gatillo es 4/7, no `JOY_ANALOG_L*` |
-| `zero_g_roll_right` / `_left` | `E` / `Q` | **Pisaban cuerda (`E`) y propulsor (`Q`)** en zero-G: inclinarse también enganchaba cuerda | `L` (izq) / `K` (der) |
+| `zero_g_roll_right` / `_left` | `E` / `Q` | **Pisaban cuerda (`E`) y propulsor (`Q`)** en zero-G: inclinarse también enganchaba cuerda | `J` (izq) / `K` (der) — no `L`, que es `toggle_flashlight` |
 | `jump` | `Space`, `JOY_B` (btn 1) | `B` también es "volver" en UI; en carrera `B` suelta cuerda vía vault | `A` (btn 0). `B` queda libre (ver §9.4 Android back) |
 | `hud_mode` | `X`, `Y`(btn 3), **click derecho** | El click derecho abre el radial *y* es cuerda (`rope_grapple`) | Igual que FD-325: en carrera `hud_mode` no se usa; `triggers_reserved_for_gameplay` y el esquema de carrera suprimen los slots. Click derecho queda para cuerda |
 | Reinicio | Teclas crudas en `ArkRunLiveLoop` (`Backspace`/`F5`) | No era una acción: no había reinicio por mando ni touch desde último aro | Acciones `restart_last_ring` (Backspace / **L1**) y `restart_total` (F5 / **R1**), leídas como flanco en el proveedor |
@@ -257,8 +257,9 @@ consume ese intento y sigue respetando las teclas crudas como respaldo.
 - **Grab de puntero X11**: al apagar la captura (`MOUSE_MODE_CAPTURED`) la secuencia táctil se
   pierde y quedan releases colgados. `MobileUIManager` ahora llama
   `InputProviderV2.release_stale_hardware_actions()` al apoyarse el primer dedo (en `_input` **y**
-  en la transición de `_any_touch_control_held()` de `_process`, porque los controles hijos
-  consumen el touch antes que el autoload). Limpia salto/cuerda/propulsor/pausa trabados.
+  en la transición de dedo de `_process`) y **solo en `ScreenTouch` press**, nunca en cada
+  `ScreenDrag`. El sweep salta las acciones que un botón táctil mantiene explícitos
+  (`touch_action_is_explicit`): sostener PROPULSOR con el dedo no se suelta al arrastrar.
 - **Touch consumido antes de `MobileUIManager`**: el tap-para-saltar del esquema de carrera vive
   en `ArkRunTouchControls._input` (top-level, antes que el orden de árbol del HUD), consume el
   evento mientras decide un tap (así no cae como "zona vacía" y no apaga la UI), y **no** consume
@@ -312,6 +313,6 @@ MobileUIManager.update_spin_touch_state({dv_ratio, rope_attached, anchor_in_rang
   y consume el anillo Δv; botón back de Android abre pausa (no dispara nada); RESTART vuelve al
   punto de inicio de la corrida (hasta F0 no hay últimos aros).
 - **Anbernic (gamepad)**: `A` salta; `L1` reinicia desde último aro / `R1` reinicio total; `RT`
-  cuerda (mantener), `LT` propulsor (mantener); `L`/`K` inclinan en zero-G sin enganchar cuerda;
+  cuerda (mantener), `LT` propulsor (mantener); `J`/`K` inclinan en zero-G sin enganchar cuerda;
   `Shift` ya **no** empuja (solo acelera desbloqueado; el sprint real es el stick); ninguna tecla
   queda "pegada" al alternar entre touch y pad.

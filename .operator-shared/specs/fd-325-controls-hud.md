@@ -124,7 +124,7 @@ Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-32
 ### 10.2 Correcciones de conflicto (obligatorias)
 
 - `run` **no** comparte `Shift` con `thruster_boost` (Shift quedó solo en el propulsor; `run` = L3).
-- `zero_g_roll_left/right` = `L`/`K` (antes `Q`/`E` pisaban propulsor/cuerda).
+- `zero_g_roll_left/right` = `J`/`K` (antes `Q`/`E` pisaban propulsor/cuerda; `L` chocaba con `toggle_flashlight`, por eso `J`, no `L`).
 - `jump` en mando = `A` (btn 0); `B` libre (volver/pausa en UI).
 - Eje del gatillo = índices **4** (LT) y **7** (RT); no usar `JOY_ANALOG_L2/R2` como índice de eje.
 
@@ -139,7 +139,9 @@ Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-32
 ### 10.4 Lecciones de plataforma (verificadas en código)
 
 - Grab de puntero X11: `MobileUIManager` llama `InputProviderV2.release_stale_hardware_actions()`
-  al primer dedo (en `_input` y en la transición de dedo de `_process`).
+  al primer dedo (en `_input`, solo en `ScreenTouch` press, y en la transición de dedo de
+  `_process`). El sweep **salta** las acciones que un botón táctil mantiene explícitamente
+  (`touch_action_is_explicit`), así PROPULSOR/CUERDA/SALTO sostenidos con el dedo no se sueltan.
 - El tap-to-jump vive en `ArkRunTouchControls._input` (top-level, antes del HUD); consume el tap,
   no el arrastre. `MobileUIManager._activate_touch` es idempotente cuando un control consumió el touch.
 - Android back (`ui_cancel`) sigue siendo pausa/volver.

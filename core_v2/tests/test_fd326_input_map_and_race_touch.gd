@@ -111,8 +111,13 @@ func test_rope_does_not_steal_roll_leaning() -> void:
 	# Antes de F1 E (cuerda) y Q (propulsor) estaban también en los leans zero-G.
 	assert_bool(_has_event("zero_g_roll_right", _key(KEY_E))).is_false()
 	assert_bool(_has_event("zero_g_roll_left", _key(KEY_Q))).is_false()
-	assert_bool(_has_event("zero_g_roll_left", _key(KEY_L))).is_true()
+	assert_bool(_has_event("zero_g_roll_left", _key(KEY_J))).is_true()
 	assert_bool(_has_event("zero_g_roll_right", _key(KEY_K))).is_true()
+	# P2: ni J ni K chocan con la linterna (L). Antes roll-left estaba en L = toggle_flashlight.
+	assert_bool(_has_event("toggle_flashlight", _key(KEY_J))).is_false()
+	assert_bool(_has_event("toggle_flashlight", _key(KEY_K))).is_false()
+	assert_bool(_has_event("zero_g_roll_left", _key(KEY_L))).is_false()
+	assert_bool(_has_event("zero_g_roll_right", _key(KEY_L))).is_false()
 
 func test_reinicio_is_two_distinct_polled_actions() -> void:
 	assert_bool(InputMap.has_action("restart_last_ring")).is_true()
@@ -151,6 +156,18 @@ func test_restart_last_ring_edge() -> void:
 	assert_str(provider.take_restart_intent()).is_equal("")
 	provider.get_input()
 
+# Un solo reinicio por pulsación: una pulsación de `restart_total` genera exactamente un intento,
+# y sostenerla (sin flanco nuevo) no genera otro.
+func test_single_restart_per_press() -> void:
+	var provider = auto_free(InputProviderScript.new())
+	provider.get_input()
+	Input.action_press("restart_total")
+	provider.get_input() # flanco
+	assert_str(provider.take_restart_intent()).is_equal("total")
+	provider.get_input() # tecla todavía apretada, sin flanco
+	assert_str(provider.take_restart_intent()).is_equal("")
+	Input.action_release("restart_total")
+
 func test_restart_total_wins_when_both_pending() -> void:
 	var provider = auto_free(InputProviderScript.new())
 	provider.get_input()
@@ -180,6 +197,24 @@ func test_touch_synthesized_action_is_classified_as_touch() -> void:
 	assert_str(provider._classify_active_device(InputDataV2.new())).is_equal("keyboard")
 	Input.action_release("jump")
 	mgr._touch_trackers = saved
+
+# P1: el sweep NO debe soltar una acción que un botón táctil mantiene (PROPULSOR con el dedo
+# apoyado). Simula note_touch_action(explicit) + action_press, corre el sweep y verifica que la
+# acción sigue apretada; una acción NO explícita sí se limpia.
+func test_release_sweep_keeps_explicit_touch_actions() -> void:
+	var provider = auto_free(InputProviderScript.new())
+	var mgr: Node = get_node_or_null("/root/MobileUIManager")
+	if mgr == null:
+		return
+	provider.get_input()
+	mgr.note_touch_action("thruster_boost", true) # botón PROPULSOR con el dedo apoyado
+	Input.action_press("thruster_boost")
+	Input.action_press("jump") # tecla/pad trabados por el grab de X11 (sin botón táctil)
+	provider.release_stale_hardware_actions()
+	assert_bool(Input.is_action_pressed("thruster_boost")).is_true() # el botón lo mantiene
+	assert_bool(Input.is_action_pressed("jump")).is_false()           # el sweep limpió lo trabado
+	mgr.note_touch_action("thruster_boost", false)
+	Input.action_release("thruster_boost")
 
 func test_pointer_release_sweep_clears_stuck_actions() -> void:
 	var provider = auto_free(InputProviderScript.new())

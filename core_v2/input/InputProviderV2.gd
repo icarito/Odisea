@@ -227,9 +227,13 @@ const _TECH_SWEEP_ACTIONS := ["jump", "run", "crouch", "interact", "focus", "too
 	"tool_fire_secondary", "cargol_ability", "hud_mode", "nav_assist", "rope_grapple", "thruster_boost",
 	"zero_g_roll_left", "zero_g_roll_right", "restart_last_ring", "restart_total"]
 
+#
+# Nunca suelta una acción que un botón táctil mantiene explícitamente (PROPULSOR/CUERDA/SALTO con el
+# dedo apoyado): eso deja el botón apretado en pantalla con `_touch_index` puesto pero la acción en
+# off, y rompe "mantener para empujar". Los botones ya llaman note_touch_action(action, true).
 func release_stale_hardware_actions() -> void:
 	for action in _TECH_SWEEP_ACTIONS:
-		if InputMap.has_action(action):
+		if InputMap.has_action(action) and not touch_action_is_explicit(action):
 			Input.action_release(action)
 	# Las previas quedan apoyadas: un reinicio que el grab de X11 se comió no vuelve a dispararse
 	# (sin flanco); cuando el jugador suelta y vuelve a tocar, hay flanco de nuevo. Se prefiere
