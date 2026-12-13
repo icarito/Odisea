@@ -80,6 +80,7 @@ var _suit = null
 var _record_submitted := false
 
 func _ready() -> void:
+	add_to_group("no_suitos_hud")
 	process_priority = 100
 	race = get_node_or_null("ArkRunRaceController")
 	if race == null:

@@ -9,6 +9,7 @@ const VirtualMouse = preload("res://core_v2/ui/VirtualMouse.gd")
 const TrackScript = preload("res://core_v2/levels/shipyard/ShipyardTrack.gd")
 const SuitScript = preload("res://core_v2/levels/shipyard/ShipyardSuit.gd")
 const RecordsScript = preload("res://core_v2/levels/shipyard/ShipyardRecords.gd")
+const LockIconScript = preload("res://core_v2/ui/shipyard/ShipyardLockIcon.gd")
 const RACE_SCENE := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
 const MENU_SCENE := "res://core_v2/ui/Menu.tscn"
 const HEADING_FONT := preload("res://assets/fonts/SixtyFour_Regular_32.tres")
@@ -16,7 +17,6 @@ const BODY_FONT := preload("res://assets/fonts/SixtyFour_Regular_20.tres")
 
 const ACCENT := Color(0.35, 0.95, 1.0)
 const DIM := Color(0.55, 0.62, 0.7)
-const LOCKED := Color(0.4, 0.44, 0.5)
 
 var track_path: String = ""
 var suit_id: String = SuitScript.DEFAULT_SUIT
@@ -32,6 +32,7 @@ var _start_button: Button = null
 var _menu_button: Button = null
 
 func _ready() -> void:
+	add_to_group("no_suitos_hud")
 	VirtualMouse.attach_to(self)
 	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
 	records = RecordsScript.new()
@@ -127,19 +128,38 @@ func slot_buttons_add(parent: Control, button: Button) -> void:
 func _make_slot_button(slot: Dictionary) -> Button:
 	var button := Button.new()
 	button.name = "Slot%d" % int(slot["slot"])
-	button.rect_min_size = Vector2(132, 108)
+	# Sin ancho mínimo fijo: los 5 slots se reparten el ancho disponible (EXPAND_FILL) y
+	# caben aun en 640x480 sin cortarse. El texto se recorta si no entra.
+	button.rect_min_size = Vector2(1, 104)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_ALL
 	if not bool(slot["playable"]):
 		button.disabled = true
+		button.add_child(_make_lock_icon())
 	button.connect("pressed", self, "_on_slot_pressed", [String(slot["path"])])
 	return button
+
+func _make_lock_icon() -> Control:
+	var lock = LockIconScript.new()
+	lock.name = "Lock"
+	lock.anchor_left = 0.5
+	lock.anchor_right = 0.5
+	lock.anchor_top = 0.5
+	lock.anchor_bottom = 0.5
+	lock.margin_left = -14
+	lock.margin_right = 14
+	lock.margin_top = -14
+	lock.margin_bottom = 14
+	return lock
 
 func _make_suit_button(suit) -> Button:
 	var button := Button.new()
 	button.name = "Suit_%s" % String(suit.id)
-	button.rect_min_size = Vector2(132, 44)
+	button.rect_min_size = Vector2(112, 44)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
 	button.toggle_mode = true
 	button.connect("pressed", self, "_on_suit_pressed", [String(suit.id)])
 	return button
@@ -182,16 +202,15 @@ func _refresh() -> void:
 			var slot_track: Dictionary = TrackScript.load_file(String(slot["path"]))["track"]
 			var best_time: float = records.best_time(String(slot_track.get("id", "")))
 			var medal: String = records.best_medal(String(slot_track.get("id", "")))
-			var lines := [String(slot["title"]), "Pista %d" % int(slot["slot"])]
+			var lines := [String(slot["title"])]
 			if best_time < INF:
-				lines.append("%.1f s · %s" % [best_time, TrackScript.medal_display_name(medal)])
-			else:
-				lines.append("Sin récord")
+				lines.append(_medal_glyph(medal) + " %.1f s" % best_time)
 			button.text = "\n".join(lines)
+			button.add_color_override("font_color", Color(0.82, 0.95, 1.0))
 		else:
-			button.text = "%s\n%s" % [String(slot["title"]), String(slot["subtitle"])]
-			button.add_color_override("font_color", LOCKED)
-			button.add_color_override("font_color_disabled", LOCKED)
+			# Bloqueada: tarjeta atenuada con candado, sin texto.
+			button.text = ""
+			button.modulate = Color(0.42, 0.42, 0.46, 0.55)
 	for suit in _suits:
 		var button: Button = _suit_button(String(suit.id))
 		if button == null:
@@ -199,27 +218,35 @@ func _refresh() -> void:
 		var unlocked: bool = SuitScript.is_unlocked_with(suit, best)
 		button.pressed = unlocked and String(suit.id) == suit_id
 		button.disabled = not unlocked
+		# Nombre + medalla requerida (glifo compacto), sin descripción.
 		var text := String(suit.display_name)
 		if not unlocked:
-			text += "  ·  %s" % TrackScript.medal_display_name(suit.unlock_medal)
+			text += " " + _medal_glyph(suit.unlock_medal)
 		button.text = text
-	_refresh_detail(best)
+	_refresh_detail()
 	_start_button.disabled = track_path == "" or suit_id == ""
 
-func _refresh_detail(best: String) -> void:
+# Glifo compacto de medalla (sin fuentes de emoji): círculo lleno/hueco o guion.
+# bronce = ●, plata = ◍, oro = ◉ ; sin medalla = ·. Se dibuja con un carácter simple.
+func _medal_glyph(medal: String) -> String:
+	match medal:
+		"gold":
+			return "◉"
+		"silver":
+			return "◍"
+		"bronze":
+			return "●"
+		_:
+			return "·"
+
+func _refresh_detail() -> void:
+	# Una sola línea compacta con los umbrales de medalla; sin descripción ni hints.
 	var track: Dictionary = TrackScript.load_file(track_path)["track"]
-	var suit := SuitScript.load_suit(suit_id)
-	var parts := []
-	parts.append("Traje: %s — %s" % [String(suit.display_name), String(suit.description)])
-	var medals := "Medallas: bronce %.0f s · plata %.0f s · oro %.0f s" % [
-		TrackScript.medal_threshold(track, "bronze"),
-		TrackScript.medal_threshold(track, "silver"),
-		TrackScript.medal_threshold(track, "gold"),
+	_detail.text = "%s %.0f   %s %.0f   %s %.0f" % [
+		_medal_glyph("gold"), TrackScript.medal_threshold(track, "gold"),
+		_medal_glyph("silver"), TrackScript.medal_threshold(track, "silver"),
+		_medal_glyph("bronze"), TrackScript.medal_threshold(track, "bronze"),
 	]
-	parts.append(medals)
-	if best == TrackScript.MEDAL_NONE:
-		parts.append("Consigue una medalla para desbloquear más trajes")
-	_detail.text = "\n".join(parts)
 
 func _suit_button(suit_id_wanted: String) -> Button:
 	for button in _suit_buttons:
