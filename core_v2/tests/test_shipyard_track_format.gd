@@ -71,6 +71,7 @@ func test_route_that_skips_a_ring_is_rejected() -> void:
 		],
 		"routes": [{"id": "main", "kind": "main", "waypoints": [[0, 0, -40]]}],
 		"hazards": [],
+		"medals": {"bronze": 95.0, "silver": 78.0, "gold": 62.0},
 	}
 	var result: Dictionary = TrackScript.from_dictionary(data)
 	assert_bool(result["ok"]).is_false()

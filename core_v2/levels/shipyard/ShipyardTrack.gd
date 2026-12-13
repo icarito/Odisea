@@ -11,6 +11,26 @@ const DEFAULT_RING_RADIUS := 6.0
 # Quinteto de arrays si el JSON describe un peligro sin `axis` ni `frame`.
 const IDENTITY_FRAME := [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
+# FD-326 F2 — catálogo de las 5 pistas del Astillero (una por slot de la selección de
+# pistas). F0 solo entregó la 1; las demás quedan como placeholders bloqueados hasta F4.
+# El loader es generalizado: agregar una pista = dejar su JSON en `tracks/` y quitar
+# `available`/`locked` del slot (o poner la ruta). Las pistas bloqueadas no se cargan.
+const TRACKS_DIR := "res://core_v2/levels/shipyard/tracks"
+const TRACK_01_PATH := TRACKS_DIR + "/track_01_andamio.json"
+# Contrato de legibilidad de medallas (§2): sin medalla por debajo de bronce.
+const MEDAL_ORDER := ["bronze", "silver", "gold"]
+const MEDAL_NONE := "none"
+
+# Slots de la selección de pistas. `path` es el JSON de la pista; `title`/`subtitle` se
+# muestran aunque el JSON todavía no exista (placeholder bloqueado).
+const TRACK_SLOTS := [
+	{"slot": 1, "path": TRACK_01_PATH, "title": "Andamio", "subtitle": "Pernos de amarre", "locked": false},
+	{"slot": 2, "path": "", "title": "Anillo habitacional", "subtitle": "Próximamente", "locked": true},
+	{"slot": 3, "path": "", "title": "Banco de motores", "subtitle": "Próximamente", "locked": true},
+	{"slot": 4, "path": "", "title": "Exterior del casco", "subtitle": "Próximamente", "locked": true},
+	{"slot": 5, "path": "", "title": "Dique de fuga", "subtitle": "Próximamente", "locked": true},
+]
+
 static func _v3(value, fallback: Vector3) -> Vector3:
 	if typeof(value) != TYPE_ARRAY or (value as Array).size() < 3:
 		return fallback
@@ -53,7 +73,7 @@ static func from_dictionary(data: Dictionary) -> Dictionary:
 	track["rings"] = _read_rings(data.get("rings"), errors)
 	track["routes"] = _read_routes(data.get("routes"), errors)
 	track["hazards"] = _read_hazards(data.get("hazards"), errors)
-	track["medals"] = _read_medals(data.get("medals"))
+	track["medals"] = _read_medals(data.get("medals"), errors)
 	if track["id"] == "":
 		errors.append("falta `id`")
 	if track["rings"].size() < 2:
@@ -133,13 +153,23 @@ static func _read_hazards(value, errors: Array) -> Array:
 		hazards.append(hazard)
 	return hazards
 
-static func _read_medals(value) -> Dictionary:
+static func _read_medals(value, errors: Array = []) -> Dictionary:
 	if typeof(value) != TYPE_DICTIONARY:
+		if errors != null:
+			errors.append("falta `medals`")
 		return {}
 	var medals := {}
-	for key in ["bronze", "silver", "gold"]:
-		if value.has(key):
-			medals[String(key)] = float(value[key])
+	for key in MEDAL_ORDER:
+		if not value.has(key):
+			if errors != null:
+				errors.append("medalla `%s` faltante" % key)
+			continue
+		var seconds := float(value[key])
+		if seconds <= 0.0:
+			if errors != null:
+				errors.append("medalla `%s` inválida (debe ser > 0 s)" % key)
+			continue
+		medals[String(key)] = seconds
 	return medals
 
 # El atajo nunca saltea un aro obligatorio: toda ruta arranca junto al aro 1 (el spawn
@@ -231,3 +261,77 @@ static func hazard_ids(track: Dictionary) -> Array:
 	for hazard in track["hazards"]:
 		ids.append(String(hazard["id"]))
 	return ids
+
+# --- FD-326 F2: catálogo de pistas (selección de pistas) ---
+
+# Slots de la selección: copia defensiva del catálogo con `playable` resuelto (el JSON
+# existe en disco y el slot no está bloqueado). Así las pistas 2..5 quedan de placeholder
+# y la 1 jugable sin tocar la UI al entrar una pista nueva en F4.
+static func catalog() -> Array:
+	var slots: Array = []
+	for entry in TRACK_SLOTS:
+		var path: String = String(entry.get("path", ""))
+		var locked: bool = bool(entry.get("locked", false))
+		# Las pistas son JSON (no un `.tres`): `ResourceLoader.exists` da false para datos,
+		# así que la existencia real se chequea en disco.
+		var playable: bool = (not locked) and path != "" and File.new().file_exists(path)
+		slots.append({
+			"slot": int(entry.get("slot", 0)),
+			"path": path,
+			"title": String(entry.get("title", "")),
+			"subtitle": String(entry.get("subtitle", "")),
+			"locked": locked,
+			"playable": playable,
+		})
+	return slots
+
+# La primera pista jugable del catálogo (pista 1 en F2); "" si ninguna carga.
+static func first_playable_path() -> String:
+	for slot in catalog():
+		if bool(slot["playable"]):
+			return String(slot["path"])
+	return ""
+
+# La pista con ese path (para título/medallas desde la selección y los resultados), o {}.
+static func find_slot_by_path(path: String) -> Dictionary:
+	for slot in catalog():
+		if String(slot["path"]) == path:
+			return slot
+	return {}
+
+# --- FD-326 F2: medallas por tiempo (bronce/plata/oro, provisionales de F0) ---
+
+# Umbral de medalla para una categoría; INF si la pista no la trae (nunca se gana).
+static func medal_threshold(track: Dictionary, key: String) -> float:
+	var medals: Dictionary = track.get("medals", {})
+	if medals.has(key):
+		return float(medals[key])
+	return INF
+
+# Medalla de un tiempo: la mejor cuya marca el tiempo alcanza (`.tres` más rápida primero).
+# Sin tiempo o sin alcanzar bronce devuelve MEDAL_NONE. Determinista: solo comparaciones.
+static func classify_medal(track: Dictionary, time_sec: float) -> String:
+	if time_sec <= 0.0 or time_sec >= INF:
+		return MEDAL_NONE
+	var best := MEDAL_NONE
+	for key in MEDAL_ORDER:
+		var threshold: float = medal_threshold(track, key)
+		if time_sec <= threshold:
+			best = String(key)
+	return best
+
+# Rango ordinal de una medalla para comparar (0 = sin medalla, 1 = bronce, 2 = plata,
+# 3 = oro). Sirve al desbloqueo de trajes: "plata u oro en la pista 1", etc.
+static func medal_rank(key: String) -> int:
+	return MEDAL_ORDER.find(key) + 1
+
+static func medal_display_name(key: String) -> String:
+	match key:
+		"bronze":
+			return "Bronce"
+		"silver":
+			return "Plata"
+		"gold":
+			return "Oro"
+		_:
+			return "Sin medalla"
