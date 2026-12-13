@@ -171,3 +171,30 @@ func test_sky_spins_about_station_z_and_free_view_holds_inertial_direction() -> 
 	var inertial_after: Vector3 = Frame.to_inertial_position(forward_after, 1.0, wheel.spin_angle)
 	assert_float(turned).is_greater(0.0)
 	assert_vector3(inertial_after).is_equal_approx(inertial_before, Vector3(0.01, 0.01, 0.01))
+
+func test_free_pilot_at_inertial_rest_circles_the_station_axis_at_minus_omega() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var start := Vector3(4.0, 0.0, -20.0)
+	pilot.global_transform.origin = start
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.is_active = true
+	pilot.get_spin_physics().spin_omega = Wheel.MAX_OMEGA
+	# Reposo inercial: v_rot = -omega x p.
+	pilot.velocity = -Vector3(0.0, 0.0, Wheel.MAX_OMEGA).cross(start)
+	var cam: Camera = pilot.find_node("Camera", true, false)
+	_fly(pilot, 30)
+	var cam_inertial_0: Vector3 = Frame.to_inertial_position(cam.global_transform.origin, 1.0, wheel.spin_angle)
+	var pos_0: Vector3 = pilot.global_transform.origin
+	var angle_0: float = wheel.spin_angle
+	_fly(pilot, 120)
+	var pos: Vector3 = pilot.global_transform.origin
+	var elapsed: float = wrapf(wheel.spin_angle - angle_0, -PI, PI)
+	assert_float(Vector2(pos.x, pos.y).length()).is_equal_approx(4.0, 0.01)
+	# En el marco rotante el angulo avanza -omega*t.
+	var turned: float = wrapf(atan2(pos.y, pos.x) - atan2(pos_0.y, pos_0.x), -PI, PI)
+	assert_float(turned).is_equal_approx(-elapsed, 0.01)
+	# La camara entera (posicion y no solo orientacion) queda fija en el marco inercial.
+	var cam_inertial: Vector3 = Frame.to_inertial_position(cam.global_transform.origin, 1.0, wheel.spin_angle)
+	assert_vector3(cam_inertial).is_equal_approx(cam_inertial_0, Vector3(0.05, 0.05, 0.05))
