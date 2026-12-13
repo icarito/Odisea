@@ -27,7 +27,6 @@ const DeterminismScenarioScript = preload("res://core_v2/levels/shipyard/Shipyar
 
 const FIXED_DT := 1.0 / 60.0
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
-const RESTART_KEYS := [KEY_BACKSPACE, KEY_F5]
 const HUD_INTERVAL := 0.1
 # Radio de la pista: salir de acá es KillZone (respawn). El greybox mide ~410 m.
 const VOID_RADIUS := 340.0
@@ -50,10 +49,12 @@ var camera = null
 var hud = null
 var _tick := 0
 var _cooldown := 0.0
-var _restart_held := false
 var _prev_gravity_mode := -1
 var _gravity_forced := false
 var _saved_shoulder_suppressed := false
+# F1: esquema táctil race_touch y estado previo de MobileUIManager para restaurar al salir.
+var _saved_spin_controls_active := false
+var _saved_race_touch := false
 var _hud_accum := 0.0
 var _hazard_states: Dictionary = {}
 var _rope_prev_pressed := false
@@ -138,12 +139,20 @@ func _build_pilot_modules() -> void:
 	add_child(camera)
 
 # FD-325: los gatillos son gameplay (cuerda/propulsor) y los hombros no abren slots en carrera.
+# F1: al entrar se activa el esquema táctil de carrera (RESTART incluido); se repone al salir.
 func _apply_control_flags() -> void:
 	var suit_os = get_node_or_null("/root/SuitOS")
 	if suit_os != null:
 		_saved_shoulder_suppressed = bool(suit_os.shoulder_slots_suppressed)
 		suit_os.triggers_reserved_for_gameplay = true
 		suit_os.shoulder_slots_suppressed = true
+	var mobile_ui = get_node_or_null("/root/MobileUIManager")
+	if mobile_ui != null and mobile_ui.has_method("set_spin_controls_active"):
+		_saved_spin_controls_active = mobile_ui.is_spin_controls_active() \
+			if mobile_ui.has_method("is_spin_controls_active") else false
+		_saved_race_touch = mobile_ui.is_race_touch_layout() \
+			if mobile_ui.has_method("is_race_touch_layout") else false
+		mobile_ui.set_spin_controls_active(true, "race_touch")
 
 func _force_gravity_mode() -> void:
 	var world = get_node_or_null("/root/GravityWorld")
@@ -158,6 +167,10 @@ func _exit_tree() -> void:
 	var suit_os = get_node_or_null("/root/SuitOS")
 	if suit_os != null:
 		suit_os.shoulder_slots_suppressed = _saved_shoulder_suppressed
+	var mobile_ui = get_node_or_null("/root/MobileUIManager")
+	if mobile_ui != null and mobile_ui.has_method("set_spin_controls_active"):
+		var previous_layout: String = "race_touch" if _saved_race_touch else "default"
+		mobile_ui.set_spin_controls_active(_saved_spin_controls_active, previous_layout)
 	var world = get_node_or_null("/root/GravityWorld")
 	if world != null and _gravity_forced and _prev_gravity_mode >= 0:
 		world.set_gravity_mode(_prev_gravity_mode)
@@ -236,6 +249,15 @@ func tick(dt: float) -> void:
 		_hud_accum = 0.0
 		hud.refresh(_hud_data())
 	_poll_restart()
+
+# F1: el flanco de reinicio se registra ya en el evento de input (aunque el árbol esté
+# pausado), no sólo al tickear: `InputProviderV2.get_input()` consume el polling de acción.
+func _input(_event: InputEvent) -> void:
+	if Input.is_action_just_pressed("restart_total") \
+			or Input.is_action_just_pressed("restart_last_ring"):
+		if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null \
+				and pilot.input_provider.has_method("get_input"):
+			pilot.input_provider.get_input()
 
 func _physics_process(dt: float) -> void:
 	tick(dt)
@@ -446,14 +468,28 @@ func hazard_state(hazard_id: String) -> String:
 func physics_tick_count() -> int:
 	return _tick
 
-# Reinicio total (Backspace/F5): vuelve a la salida sin recargar la escena.
+# F1: reinicios como flanco del proveedor de input (no polling de teclas): una pulsación de
+# `restart_last_ring` (Backspace/L1/RESTART táctil) = un respawn en el último aro (mismo de F0,
+# con cooldown); `restart_total` (F5/R1) = reinicio completo desde la salida. El flanco lo
+# consume el proveedor una sola vez, así una lectura extra de HUD/UI no duplica el reinicio.
 func _poll_restart() -> void:
-	var held := false
-	for key in RESTART_KEYS:
-		held = held or Input.is_key_pressed(key)
-	if held and not _restart_held:
+	var intent: String = _take_restart_intent()
+	if intent == "total":
 		reset_to_start()
-	_restart_held = held
+	elif intent == "last_ring":
+		_begin_race_if_needed()
+		_respawn()
+
+func _begin_race_if_needed() -> void:
+	if not racing:
+		racing = true
+		race.start_run()
+
+func _take_restart_intent() -> String:
+	if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null \
+			and pilot.input_provider.has_method("take_restart_intent"):
+		return String(pilot.input_provider.take_restart_intent())
+	return ""
 
 func run_determinism_scenario(tick_count: int = 240) -> Dictionary:
 	return DeterminismScenarioScript.run(self, tick_count)
