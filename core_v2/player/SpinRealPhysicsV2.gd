@@ -1,5 +1,8 @@
 extends Node
 const SpinFrameScript = preload("res://core_v2/systems/SpinFrame.gd")
+const FlightControls = preload("res://core_v2/player/ZeroGravityController.gd")
+const FLIGHT_ACCEL := 4.0
+const FLIGHT_BRAKE_DAMPING := 0.95
 enum Landing { NORMAL, SLIDE, TUMBLE }
 const GROUND_PROBE_DISTANCE := 0.1
 const EPS := 0.000001
@@ -16,6 +19,7 @@ export(float) var spin_thruster_dv_max := 18.0
 # 1.0 = histórico (Ark Run/F0). >1 responde más rápido (Ágil); <1 más lento (Pesado).
 export(float) var spin_thruster_rate_scale := 1.0
 export(float) var spin_snap := 0.25
+var flight_controls_enabled := false
 var spin_thruster_dv_remaining := 0.0
 var _up: Vector3 = Vector3.UP
 var _external_accel: Vector3 = Vector3.ZERO
@@ -93,7 +97,14 @@ func tick_tumble_recovery(dt: float, controller) -> bool:
 		controller.end_ragdoll()
 	_was_grounded = true
 	return true
-func step(controller, dt: float, input) -> void:
+func update_flight_view(controller, view: Basis, dt: float, input) -> Basis:
+	var sensitivity: float = controller.mouse_sensitivity
+	var pitch_sign: float = -1.0 if controller.invert_mouse_y else 1.0
+	var roll: float = FlightControls.flight_roll_delta(input, deg2rad(90.0), dt) if not _probe_ground(controller) else 0.0
+	return FlightControls.rotate_view(view, -input.mouse_delta.x * sensitivity,
+		-input.mouse_delta.y * sensitivity * pitch_sign, roll)
+
+func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	if controller == null or dt <= 0.0 or _tumble_timer > 0.0:
 		return
 	var position: Vector3 = controller.global_transform.origin
@@ -106,7 +117,7 @@ func step(controller, dt: float, input) -> void:
 	var jump_logic = controller.get("jump_logic")
 	var grounded: bool = _probe_ground(controller)
 	if grounded:
-		_apply_planar_input(controller, dt, input, move_input, up)
+		_apply_planar_input(controller, dt, input, move_input, up, view)
 		if jump_logic != null:
 			jump_logic.reset_on_floor()
 	elif jump_logic != null:
@@ -146,6 +157,11 @@ func step(controller, dt: float, input) -> void:
 	if grounded and not jumped:
 		_step_grounded(controller, dt, incoming_velocity, external, thruster, up)
 	else:
+		if flight_controls_enabled and input != null:
+			if input.roll_left and input.roll_right:
+				controller.velocity *= pow(FLIGHT_BRAKE_DAMPING, dt * 180.0)
+			else:
+				external += FlightControls.flight_direction(view, input) * FLIGHT_ACCEL
 		_step_airborne(controller, dt, external, thruster, up)
 	var grounded_now: bool = false
 	if not jumped:
@@ -155,12 +171,15 @@ func step(controller, dt: float, input) -> void:
 	_was_grounded = grounded_now or (not jumped and _air_landed)
 	_air_landed = false
 	controller.set("_jump_was_pressed", jump_pressed)
-func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: Vector3) -> void:
+func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: Vector3, view: Basis) -> void:
 	var movement_logic = controller.get("movement_logic")
 	if movement_logic == null or not is_instance_valid(movement_logic): return
 	var world_dir := Vector3.ZERO
 	if move_input.length_squared() > 0.0001 and controller.has_method("_get_move_direction"):
-		world_dir = controller._get_move_direction(move_input)
+		if flight_controls_enabled:
+			world_dir = view.x * move_input.x + view.z * move_input.y
+		else:
+			world_dir = controller._get_move_direction(move_input)
 		world_dir -= up * world_dir.dot(up)
 	var basis := Basis.IDENTITY
 	var logic_move: Vector2 = move_input

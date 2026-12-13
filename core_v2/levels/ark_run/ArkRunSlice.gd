@@ -216,6 +216,7 @@ func _place_pilot(body_transform: Transform, up: Vector3, body_velocity: Vector3
 		pilot.traversal_logic.is_climbing = false; pilot.traversal_logic.is_hanging = false
 	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
 	if physics != null:
+		physics.flight_controls_enabled = true
 		physics._was_grounded = false; physics._slide_active = false; physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
 

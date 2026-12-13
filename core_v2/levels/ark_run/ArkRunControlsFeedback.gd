@@ -33,13 +33,9 @@ func setup(loop_node, wiring_node) -> void:
 # Devuelve el tick de gameplay para que el loop aplique jet/tether con el mismo estado.
 func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 	_t += dt
-	# FD-325 B: el propulsor ya NO es LT (LT pasó a reel). Se dispara con `thruster_boost`
-	# (B del mando / Shift / Q) vía read_keyboard_pressed(). GT (guardado para LT).
-	var boost_pressed: bool = slice.thruster_input != null and slice.thruster_input.read_keyboard_pressed()
-	# El gancho (RT) y el reel (LT/rueda) viajan en el input grabado (InputDataV2.rope_grapple /
-	# reel_dir) para que el replay/fantasma los reproduzcan. Sin frame (tests/headless) se cae
-	# a la lectura viva del gatillo.
 	var frame = _frame_input(pilot)
+	var boost_pressed: bool = frame != null and frame.thruster_boost \
+		and not frame.jump and not frame.crouch and not frame.roll_left and not frame.roll_right
 	var rope_pressed: bool = bool(frame.rope_grapple) if frame != null else \
 		(slice.rope_input != null and slice.rope_input.is_trigger_pressed())
 	# reel_dir < 0 = recoger (LT analógico proporcional / rueda arriba), > 0 = alargar.
@@ -55,7 +51,7 @@ func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 		var target: Dictionary = resolve_crosshair_target(pilot, aim)
 		var candidates: Array = [target["position"]] if bool(target["hit"]) else []
 		slice.rope_input.step(pilot, candidates, aim, rope_pressed, dt, false,
-			_prev_rope_pressed, _jump_pressed(), slice.rope_input.touch_toggle_mode, reel_dir)
+			_prev_rope_pressed, frame.jump if frame != null else _jump_pressed(), slice.rope_input.touch_toggle_mode, reel_dir)
 	_prev_rope_pressed = rope_pressed
 	var attached: bool = slice.rope_input != null and slice.rope_input.is_attached()
 	rope_reeling = attached and reel_dir < -0.001

@@ -1,13 +1,13 @@
 extends Spatial
 class_name SpinRopeInputV2
 
-# FD-324 F2 / FD-325 — input de cuerda: RT del mando + tecla E (`rope_grapple`).
+# FD-324 F2 / FD-325 — input de cuerda: RT del mando + tecla G (`rope_grapple`).
 # Invoca SpinRopeSwingV2 (anclaje asistido por mirada). Hold en mando/teclado; touch en
 # `touch_toggle_mode` (flanco engancha/suelta). SOLO escribe velocidad (move_and_slide
 # integra con colisiones); al soltar/saltar se conserva el momento (+vault si salto).
 
 const RopeScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
-const ROPE_KEY := KEY_E
+const ROPE_KEY := KEY_G
 const EPSILON := 1e-6
 # Tirón y suavizado de reenganche: impulso hacia el anclaje + empujón vertical si estaba
 # en suelo, para despegar sin teletransporte. El vault del salto añade impulso hacia up.
@@ -192,7 +192,7 @@ func read_hardware_trigger() -> float:
 
 func is_trigger_pressed() -> bool:
 	# FD-325: la acción oficial primero (misma que sintetiza el botón táctil CUERDA vía
-	# Input.action_press). Después el fallback crudo: RT analógica/digital, E o clic derecho
+	# Input.action_press). Después el fallback crudo: RT analógica/digital, G o clic derecho
 	# con puntero capturado (tercera persona).
 	if InputMap.has_action("rope_grapple") and Input.is_action_pressed("rope_grapple"):
 		return true

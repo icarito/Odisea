@@ -238,3 +238,37 @@ func test_spin_real_never_leaves_legacy_climbing_active() -> void:
 	pilot.step(DT, InputDataV2.new())
 	assert_bool(pilot.traversal_logic.is_climbing).is_false()
 	assert_bool(pilot.traversal_logic.is_hanging).is_false()
+
+func test_flight_translates_in_view_space_and_both_roll_buttons_brake() -> void:
+	var pilot = auto_free(PilotScene.instance())
+	add_child(pilot)
+	pilot.set_physics_process(false)
+	pilot.set_spin_real_enabled(true)
+	var spin = pilot.get_spin_physics()
+	spin.flight_controls_enabled = true
+	spin.spin_omega = 0.0
+	var view: Basis = pilot.camera_rig.global_transform.basis
+	var input := InputDataV2.new()
+	input.move_vec = Vector2.RIGHT
+	input.jump = true
+	pilot.step(DT, input)
+	assert_float(pilot.velocity.dot(view.x)).is_greater(0.0)
+	assert_float(pilot.velocity.dot(view.y)).is_greater(0.0)
+	assert_float(pilot.camera_rig.global_transform.basis.x.dot(view.x)).is_greater(0.9999)
+
+	input.jump = false
+	input.crouch = true
+	pilot.step(DT, input)
+	assert_float(abs(pilot.velocity.dot(view.y))).is_less(0.0001)
+
+	input.move_vec = Vector2.ZERO
+	input.crouch = false
+	input.roll_left = true
+	pilot.step(DT, input)
+	var rolled: Basis = pilot.camera_rig.global_transform.basis
+	assert_float(rolled.x.dot(view.y)).is_less(-0.01)
+	var speed: float = pilot.velocity.length()
+	input.roll_right = true
+	pilot.step(DT, input)
+	assert_float(pilot.velocity.length()).is_less(speed)
+	assert_float(pilot.camera_rig.global_transform.basis.x.dot(rolled.x)).is_greater(0.9999)

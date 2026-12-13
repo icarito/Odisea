@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 #  - `rope_grapple` es RT (botón 7 + eje 7) + E + clic derecho; el gancho va grabado en
 #    InputDataV2.rope_grapple.
 #  - El reel (rueda y LT) va grabado en InputDataV2.reel_dir y el replay lo reproduce.
-#  - LT ya NO es propulsor: `thruster_boost` = B (btn 1) + Shift + Q.
+#  - B baja, Shift impulsa y LT recoge cuerda.
 #  - El reel analógico es proporcional al gatillo (|reel_dir| escala la velocidad).
 
 const InputData = preload("res://core_v2/input/InputDataV2.gd")
@@ -16,7 +16,7 @@ const DT := 1.0 / 60.0
 func _has_event(action: String, ev_target) -> bool:
 	return InputMap.has_action(action) and InputMap.action_has_event(action, ev_target)
 
-func test_rope_grapple_is_rt_and_thruster_is_b_not_lt() -> void:
+func test_rope_grapple_is_rt_and_thruster_avoids_b_and_lt() -> void:
 	var rt_axis := InputEventJoypadMotion.new()
 	rt_axis.axis = 7; rt_axis.axis_value = 1.0
 	var rt_btn := InputEventJoypadButton.new()
@@ -25,7 +25,8 @@ func test_rope_grapple_is_rt_and_thruster_is_b_not_lt() -> void:
 	assert_bool(_has_event("rope_grapple", rt_btn)).override_failure_message("RT botón 7 = gancho").is_true()
 	var b_btn := InputEventJoypadButton.new()
 	b_btn.button_index = 1
-	assert_bool(_has_event("thruster_boost", b_btn)).override_failure_message("B (btn 1) = propulsor").is_true()
+	assert_bool(_has_event("crouch", b_btn)).is_true()
+	assert_bool(_has_event("thruster_boost", b_btn)).is_false()
 	var lt_axis := InputEventJoypadMotion.new()
 	lt_axis.axis = 4; lt_axis.axis_value = 1.0
 	assert_bool(_has_event("thruster_boost", lt_axis)).override_failure_message("LT ya NO es propulsor").is_false()

@@ -10,7 +10,7 @@ extends Node
 
 const EPSILON := 1e-6
 const DEFAULT_DEADZONE := 0.25
-const DEFAULT_KEY_SCANCODE := KEY_Q
+const DEFAULT_KEY_SCANCODE := KEY_SHIFT
 
 export(float) var deadzone := DEFAULT_DEADZONE
 export(int) var keyboard_thruster_scancode := DEFAULT_KEY_SCANCODE
@@ -92,7 +92,7 @@ func read_left_trigger() -> float:
 	return value
 
 func read_keyboard_pressed() -> bool:
-	# FD-325: `thruster_boost` (tecla Shift/Q + LT del mando) es la acción oficial; el botón
+	# FD-325: `thruster_boost` (Shift / control táctil) es la acción oficial; el botón
 	# táctil IMPULSO la sintetiza con Input.action_press, así que este camino cubre touch y
 	# teclado sin distinguir la fuente.
 	if InputMap.has_action("thruster_boost") and Input.is_action_pressed("thruster_boost"):
@@ -100,7 +100,7 @@ func read_keyboard_pressed() -> bool:
 	if keyboard_thruster_action != "" and InputMap.has_action(keyboard_thruster_action):
 		if Input.is_action_pressed(keyboard_thruster_action):
 			return true
-	return Input.is_key_pressed(keyboard_thruster_scancode) or Input.is_key_pressed(KEY_Q)
+	return Input.is_key_pressed(keyboard_thruster_scancode)
 
 func apply_input(physics, dt: float, move_vec: Vector2, heading_basis: Basis, up: Vector3) -> float:
 	var direction: Vector3 = thrust_direction(move_vec, heading_basis, up)

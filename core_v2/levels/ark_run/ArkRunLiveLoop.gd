@@ -155,7 +155,7 @@ func _apply_camera(dt: float, pilot, pos: Vector3, r_local: float, physics) -> v
 		var current: float = float(_spring_arm.spring_length)
 		_spring_arm.spring_length = lerp(current, target_length, clamp(dt * SPRING_LERP_SPEED, 0.0, 1.0))
 	if slice.spin_camera != null:
-		slice.spin_camera.apply_to_pilot(pilot, r_local, dt)
+		slice.spin_camera.step_camera(pos, pilot.get_sim_up(), r_local, dt)
 
 func _update_predictor(dt: float, pilot, pos: Vector3, r_local: float, a_axial: float, physics) -> void:
 	if slice.spin_predictor == null or not is_instance_valid(slice.spin_predictor):

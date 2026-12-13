@@ -82,12 +82,18 @@ func _step_spin_real(dt: float, input: InputDataV2) -> void:
 		spin_real_physics = SpinRealPhysicsV2.new()
 		spin_real_physics.name = "SpinRealPhysics"
 		add_child(spin_real_physics)
-	if not _rl_skip_camera_updates:
-		_update_camera_orbit_state(dt, input)
 	spin_real_physics._up = _up
 	_up = spin_real_physics.update_up(global_transform.origin)
-	spin_real_physics.step(self, dt, input)
+	var flight_view: bool = spin_real_physics.flight_controls_enabled and camera_rig != null
+	var view: Basis = camera_rig.global_transform.basis if flight_view else Basis.IDENTITY
+	if not _rl_skip_camera_updates:
+		_update_camera_orbit_state(dt, input, not flight_view, not flight_view)
+		if flight_view:
+			view = spin_real_physics.update_flight_view(self, view, dt, input)
+	spin_real_physics.step(self, dt, input, view)
 	_up = spin_real_physics._up
+	if flight_view:
+		camera_rig.global_transform.basis = view
 	if not _rl_skip_camera_updates:
 		_update_camera_view(dt)
 	# SPIN_REAL ignora airlock_tracking_suspended: la camara no queda bloqueada por ese meta.

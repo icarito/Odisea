@@ -566,6 +566,7 @@ func _read_live_input() -> InputDataV2:
 
 		d.jump = _action_pressed("jump")
 		d.sprint = _action_pressed("run")
+		d.thruster_boost = _action_pressed("thruster_boost")
 		d.crouch = _action_pressed("crouch")
 		d.interact = _action_just_pressed("interact")
 		d.interact_held = _action_pressed("interact")
@@ -741,6 +742,7 @@ func _zero_gameplay_intents(d: InputDataV2) -> void:
 	d.analog_move_active = false
 	d.jump = false
 	d.sprint = false
+	d.thruster_boost = false
 	d.crouch = false
 	d.interact = false
 	d.interact_held = false
