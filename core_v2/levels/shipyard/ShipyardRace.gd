@@ -201,9 +201,8 @@ func _apply_suit() -> void:
 
 # Escala del empuje externo (viento/barridos) para el traje: `push_received` < 1 resiste.
 # Hook listo para F4; sin peligros de empuje en la pista 1 no se llama todavía.
-# Entrada de vuelo (Zero-G original): WASD empuja SIEMPRE, suave; boost = turbo que gasta
-# Δv. Todo por el canal de aceleración externa del SPIN_REAL (sólo escribe velocidad: la
-# integración y las colisiones las resuelve el pilot). Determinista: sólo lee input + dt.
+# Entrada de vuelo: el movimiento lo resuelve ZeroGravityController.step_zero_g (mapeo del
+# ZeroG original). Acá sólo se anula `interact` (clic derecho = únicamente gancho).
 func _apply_flight_input(_dt: float, input: InputDataV2) -> void:
 	# En ZERO_G el movimiento lo resuelve step_zero_g (WASD strafe + mouse + J/K + Space/
 	# Ctrl). Acá sólo: clic derecho = únicamente gancho (interact anulado durante la carrera).

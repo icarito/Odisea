@@ -29,20 +29,32 @@ func test_runs_in_zero_g_mode() -> void:
 	assert_int(cm.current_mode).override_failure_message("la pista debe usar ZERO_GRAVITY").is_equal(cm.Mode.ZERO_GRAVITY)
 	scene.free()
 
-func test_a_strafes_without_turning_yaw() -> void:
+func test_a_strafes_lateral_without_turning_pilot_or_camera() -> void:
 	var scene = _scene()
-	for _i in range(6):
-		yield(get_tree(), "physics_frame")
+	yield(get_tree(), "physics_frame")
+	yield(get_tree(), "physics_frame")
+	var cm = scene.pilot.get_node("ControllerManager")
+	assert_int(cm.current_mode).override_failure_message("debe estar en ZERO_G").is_equal(cm.Mode.ZERO_GRAVITY)
+	var cam: Camera = scene.pilot.find_node("Camera", true, false)
 	var yaw0: float = scene.pilot.yaw
+	var cam_fwd0: Vector3 = -cam.global_transform.basis.z
 	var pos0: Vector3 = scene.pilot.global_transform.origin
 	Input.action_press("move_left")
-	for _i in range(40):
+	for _i in range(60):
 		yield(get_tree(), "physics_frame")
 	Input.action_release("move_left")
-	# A/D = strafe: se mueve lateralmente, el yaw NO cambia (antes A giraba).
-	assert_float(scene.pilot.yaw - yaw0).is_equal_approx(0.0, 0.02)
-	assert_float(pos0.distance_to(scene.pilot.global_transform.origin)).override_failure_message(
-		"A debe desplazar lateralmente").is_greater(0.5)
+	var displaced: Vector3 = scene.pilot.global_transform.origin - pos0
+	# 1) Se DESPLAZA (no se queda girando en el lugar).
+	assert_float(displaced.length()).override_failure_message(
+		"A debe desplazar al pilot (no sólo girar)").is_greater(0.8)
+	# 2) El desplazamiento es LATERAL (perpendicular a la mirada de cámara), no hacia adelante.
+	var fwd_h := Vector3(cam_fwd0.x, 0.0, cam_fwd0.z).normalized()
+	var lateral_frac: float = abs(Vector3(displaced.x, 0.0, displaced.z).normalized().dot(fwd_h)) if displaced.length() > 0.01 else 1.0
+	assert_float(lateral_frac).override_failure_message("A debe ser strafe lateral, no forward").is_less(0.35)
+	# 3) NI el pilot NI la cámara giran.
+	assert_float(scene.pilot.yaw - yaw0).override_failure_message("A no debe cambiar el yaw del pilot").is_equal_approx(0.0, 0.02)
+	assert_float(cam_fwd0.angle_to(-cam.global_transform.basis.z)).override_failure_message(
+		"A no debe girar la cámara").is_less(0.02)
 	_release_all()
 	scene.free()
 
