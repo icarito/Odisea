@@ -29,7 +29,7 @@ const SRC_DIR := "res://core_v2/levels/shipyard/art/src/"
 const OUT_DIR := "res://core_v2/levels/shipyard/art/"
 const MAT_DIR := OUT_DIR
 const PIECES := ["bracing_deck", "scaffold_tower", "hull_knee", "hull_frame",
-	"gantry_crane", "robot_arm", "work_lamp", "bolt_rig"]
+	"gantry_crane", "robot_arm", "work_lamp", "bolt_rig", "hull_backdrop"]
 const LIGHTMAP_TEXEL := 4.0
 
 
@@ -62,7 +62,7 @@ func _bake(piece: String) -> bool:
 	var by_material := {}
 	for mi in _all_meshes(src):
 		for s in range(mi.mesh.get_surface_count()):
-			var shared: SpatialMaterial = _shared_material(mi.mesh.surface_get_material(s))
+			var shared: Material = _shared_material(mi.mesh.surface_get_material(s))
 			if not by_material.has(shared.resource_path):
 				by_material[shared.resource_path] = {"mat": shared, "arrays": []}
 			var xf := _relative(mi, src)
@@ -89,26 +89,67 @@ func _bake(piece: String) -> bool:
 	return ok
 
 
-# Material compartido M_<nombre>.material (nombre del material del GLB). Se crea vacío si
-# falta y se rellena desde el GLB solo entonces: afinar en Godot no se pisa.
-func _shared_material(from_gltf: Material) -> SpatialMaterial:
+# Texturas PBR del repo (packs 1k ya versionados). El kit usa triplanar (shipyard_pbr.shader)
+# para no re-UVear box-prims: las chapas usan el pack de tuberías (azul-gris oxidado), las
+# vigas/celosías el fire escape (acero oscuro gastado), etc.
+const PACK_FE01 := "res://assets/models/Modular Fire Escape/1k/textures/modular_fire_escape_01_%s_1k.jpg"
+const PACK_FE02 := "res://assets/models/Modular Fire Escape/1k/textures/modular_fire_escape_02_%s_1k.jpg"
+const PACK_PIP1 := "res://assets/models/Modular Industrial Pipes 01/1k/textures/modular_industrial_pipes_01_group01_%s_1k.jpg"
+const PACK_PIP2 := "res://assets/models/Modular Industrial Pipes 01/1k/textures/modular_industrial_pipes_01_group02_%s_1k.jpg"
+const PBR_SHADER := "res://core_v2/levels/shipyard/shaders/shipyard_pbr.shader"
+
+# nombre material → {diff, nor, scale(m por tile), metallic, rough, tint Color}
+# Los materiales con emisión (lamp/beacon/screen) o sin textura (cable/chrome/safety)
+# conservan SpatialMaterial (barato y legible).
+const PBR_MATS := {
+	"hull":      {"diff": PACK_PIP1, "nor": PACK_PIP1, "scale": 6.0, "metallic": 0.55, "rough": 0.62, "tint": Color(0.72, 0.78, 0.84)},
+	"hull_raw":  {"diff": PACK_PIP2, "nor": PACK_PIP2, "scale": 5.0, "metallic": 0.5, "rough": 0.72, "tint": Color(0.85, 0.80, 0.74)},
+	"beam":      {"diff": PACK_FE02, "nor": PACK_FE02, "scale": 3.0, "metallic": 0.85, "rough": 0.5, "tint": Color(0.62, 0.64, 0.66)},
+	"frame":     {"diff": PACK_FE01, "nor": PACK_FE01, "scale": 2.5, "metallic": 0.9, "rough": 0.42, "tint": Color(0.72, 0.74, 0.78)},
+	"deck":      {"diff": PACK_FE02, "nor": PACK_FE02, "scale": 2.0, "metallic": 0.4, "rough": 0.7, "tint": Color(0.5, 0.54, 0.58)},
+	"trim":      {"diff": PACK_FE01, "nor": PACK_FE01, "scale": 3.0, "metallic": 0.7, "rough": 0.45, "tint": Color(0.4, 0.42, 0.45)},
+}
+
+
+# Material compartido M_<nombre>.material. Los de PBR_MATS son ShaderMaterial triplanar con
+# texturas de los packs; el resto se deriva del GLB como antes. Solo se crea si falta (afinar
+# en Godot no se pisa en re-bakes, salvo que se borre el .material).
+func _shared_material(from_gltf: Material) -> Material:
 	var mat_name := "M_kit"
 	if from_gltf != null and from_gltf.resource_name != "":
-		# Blender ya nombra M_<x>; no duplicar el prefijo.
 		var rn: String = from_gltf.resource_name
 		mat_name = rn if rn.begins_with("M_") else "M_" + rn
 	var path: String = MAT_DIR + mat_name + ".material"
-	var shared: SpatialMaterial = null
 	if ResourceLoader.exists(path):
-		shared = load(path) as SpatialMaterial
-	if shared == null:
-		shared = SpatialMaterial.new()
-		shared.resource_name = mat_name
+		var existing: Material = load(path) as Material
+		existing.take_over_path(path)
+		return existing
+	var made: Material
+	if PBR_MATS.has(mat_name.substr(2)):
+		made = _make_pbr(mat_name, PBR_MATS[mat_name.substr(2)])
+	else:
+		var sm := SpatialMaterial.new()
+		sm.resource_name = mat_name
 		if from_gltf is SpatialMaterial:
-			_copy_material(from_gltf, shared)
-		ResourceSaver.save(path, shared)
-	shared.take_over_path(path)
-	return shared
+			_copy_material(from_gltf, sm)
+		made = sm
+	made.resource_name = mat_name
+	ResourceSaver.save(path, made)
+	made.take_over_path(path)
+	return made
+
+
+func _make_pbr(mat_name: String, spec: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(PBR_SHADER)
+	m.set_shader_param("albedo_tex", load(spec["diff"] % "diff"))
+	m.set_shader_param("normal_tex", load(spec["nor"] % "nor"))
+	m.set_shader_param("tex_scale", 1.0 / float(spec["scale"]))
+	m.set_shader_param("metallic", spec["metallic"])
+	m.set_shader_param("roughness", spec["rough"])
+	m.set_shader_param("tint", spec["tint"])
+	m.set_shader_param("normal_strength", 1.0)
+	return m
 
 
 func _copy_material(from: SpatialMaterial, to: SpatialMaterial) -> void:

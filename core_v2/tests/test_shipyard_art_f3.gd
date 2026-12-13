@@ -62,7 +62,13 @@ func test_art_resources_are_export_safe() -> void:
 			"hull", "hull_raw", "screen", "cable"]:
 		var mat_path: String = out_dir + "M_" + m + ".material"
 		if ResourceLoader.exists(mat_path):
-			assert_bool(load(mat_path) is SpatialMaterial).is_true()
+			var res: Material = load(mat_path) as Material
+			assert_object(res).is_not_null()
+			assert_bool(res is SpatialMaterial or res is ShaderMaterial).is_true()
+	# Los materiales de chapa/vigas son PBR triplanar (ShaderMaterial con shipyard_pbr.shader).
+	var hull_mat: Material = load(out_dir + "M_hull.material") as Material
+	assert_bool(hull_mat is ShaderMaterial).is_true()
+	assert_object((hull_mat as ShaderMaterial).shader).is_not_null()
 
 func test_sparks_rearm_after_restart() -> void:
 	# P2 de review: la fase de chispas es función pura de t (bucket = int(t/periodo)). Tras

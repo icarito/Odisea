@@ -45,7 +45,7 @@ from odisea_mat import PALETTE  # noqa: E402
 NAME = "shipyard"
 PIECES = [
     "bracing_deck", "scaffold_tower", "hull_knee", "hull_frame",
-    "gantry_crane", "robot_arm", "work_lamp", "bolt_rig",
+    "gantry_crane", "robot_arm", "work_lamp", "bolt_rig", "hull_backdrop",
 ]
 SELF_CAMERA = True
 SELF_LIGHT = True
@@ -111,6 +111,47 @@ def tube(name, p0, p1, radius, mat, sides=8, smooth=True):
     return _apply(o, mat, smooth)
 
 
+def truss(name, p0, p1, width, mat, chord=0.06, bays=None):
+    """Celosía de 3 cordones con diagonales en zigzag (lectura de viga estructural real).
+
+    Tres cordones paralelos a p0->p1 formando un prisma triangular; diagonales alternadas
+    entre cordones a cada bay. Low-poly (chord en 4 lados) para presupuesto.
+    """
+    a, b = g2b(p0), g2b(p1)
+    axis = (b - a).normalized()
+    ref = axis.cross(Vector((0.0, 0.0, 1.0)))
+    if ref.length < 1e-3:
+        ref = axis.cross(Vector((1.0, 0.0, 0.0)))
+    ref.normalize()
+    ref2 = axis.cross(ref).normalized()
+    r = width * 0.5
+    offs = [ref * r, ref * (-r * 0.5) + ref2 * (r * 0.866), ref * (-r * 0.5) - ref2 * (r * 0.866)]
+    n_bays = bays if bays else max(2, int((b - a).length / (width * 2.2)))
+    for i, o in enumerate(offs):
+        _rod("%s_c%d" % (name, i), a + o, b + o, chord, mat)
+    for k in range(n_bays):
+        t0 = float(k) / n_bays
+        t1 = float(k + 1) / n_bays
+        p_a = a.lerp(b, t0)
+        p_b = a.lerp(b, t1)
+        j0 = offs[k % 3]
+        j1 = offs[(k + 1) % 3]
+        _rod("%s_d%d" % (name, k), p_a + j0, p_b + j1, chord * 0.7, mat)
+    return None
+
+
+def _rod(name, a, b, radius, mat):
+    d = b - a
+    if d.length < 1e-5:
+        return None
+    bpy.ops.mesh.primitive_cylinder_add(vertices=4, radius=radius, depth=d.length,
+                                        location=(a + b) / 2.0)
+    o = bpy.context.active_object
+    o.name = name
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return _apply(o, mat, False)
+
+
 def cylinder(name, center, radius, depth, mat, axis="y", sides=12, smooth=True):
     bpy.ops.mesh.primitive_cylinder_add(vertices=sides, radius=radius, depth=depth,
                                         location=g2b(center))
@@ -169,54 +210,66 @@ def bracing_deck():
 
 
 def scaffold_tower():
-    # Torre de andamio: columnas, anillos, X de arriostramiento, plataforma de trabajo (con
-    # franja de seguridad) y baliza ámbar en el remate.
+    # Torre de andamio: columnas en celosía, anillos, X de arriostramiento, plataforma de
+    # trabajo (con franja de seguridad) y baliza ámbar en el remate.
     h = 8.0
     c = 1.55
     for sx in (-1, 1):
         for sz in (-1, 1):
-            box("Column_%d_%d" % (sx, sz), (sx * c, h * 0.5, sz * c), (0.16, h, 0.16), "frame")
+            truss("Column_%d_%d" % (sx, sz), (sx * c, 0.0, sz * c), (sx * c, h, sz * c),
+                  0.30, "frame", 0.045, 4)
     for y in (0.35, h * 0.5, h - 0.25):
         for sz in (-1, 1):
-            box("BeamX_%d_%0.1f" % (sz, y), (0.0, y, sz * c), (2.0 * c + 0.16, 0.14, 0.12), "frame")
+            box("BeamX_%d_%0.1f" % (sz, y), (0.0, y, sz * c), (2.0 * c + 0.16, 0.12, 0.10), "frame")
         for sx in (-1, 1):
-            box("BeamZ_%d_%0.1f" % (sx, y), (sx * c, y, 0.0), (0.12, 0.14, 2.0 * c + 0.16), "frame")
+            box("BeamZ_%d_%0.1f" % (sx, y), (sx * c, y, 0.0), (0.10, 0.12, 2.0 * c + 0.16), "frame")
     for level in (0.35, h * 0.5):
         for sz in (-1, 1):
             for side in (-1, 1):
                 tube("BraceX_%d_%d_%0.1f" % (sz, side, level),
                      (side * c, level, sz * c), (-side * c, level + h * 0.5 - 0.35, sz * c),
-                     0.04, "beam", 6)
+                     0.035, "beam", 4)
         for sx in (-1, 1):
             tube("BraceZ_%d_%0.1f" % (sx, level),
-                 (sx * c, level, -c), (sx * c, level + h * 0.5 - 0.35, c), 0.04, "beam", 6)
-    # Plataforma de trabajo en el remate.
-    box("Platform", (0.0, h - 0.10, 0.0), (2.0 * c + 0.6, 0.12, 2.0 * c + 0.6), "deck")
+                 (sx * c, level, -c), (sx * c, level + h * 0.5 - 0.35, c), 0.035, "beam", 4)
+    # Plataforma de trabajo en el remate (rejilla con franja).
+    box("Platform", (0.0, h - 0.10, 0.0), (2.0 * c + 0.6, 0.10, 2.0 * c + 0.6), "deck")
     box("PlatformStripe", (0.0, h - 0.03, c + 0.05), (2.0, 0.02, 0.16), "safety")
     for sx in (-1, 1):
         box("Guard_%d" % sx, (sx * (c + 0.26), h + 0.45, 0.0), (0.06, 0.90, 2.0 * c + 0.5), "frame")
-    # Baliza de aviso en el remate (ámbar, legibilidad de peligro).
+    # Baliza de aviso en el remate.
     cylinder("BeaconBase", (0.0, h + 0.95, 0.0), 0.22, 0.30, "trim", "y", 8)
     cylinder("Beacon", (0.0, h + 1.20, 0.0), 0.16, 0.22, "beacon", "y", 8)
 
 
 def hull_knee():
-    # Recubrimiento del cajón de colisión del greybox (26×10×32), leído como casco a medio
-    # construir. Low-poly (presupuesto ≤200k verts visibles): flancos en 2 tramos largos,
-    # techo, franja de seguridad, quilla y una ventana por lado. Sin duplicar detalle.
+    # Costilla de casco del Arca a medio construir: cuadernas curvas a la vista con placas
+    # de chapa SOLO en algunos tramos (huecos a la vista). Se ve claramente en obra, no como
+    # una caja. Se repite a lo largo de la cuna; el StaticBody del greybox queda adentro.
     half_w = 13.0
-    box("Roof", (0.0, 9.2, 0.0), (half_w * 0.9, 0.6, 32.0), "hull")
+    half_h = 9.5
+    # Costillas (cuadernas) transversales cada 4 m a lo largo de los 32 m de la pieza.
+    for zc in (-12.0, -4.0, 4.0, 12.0):
+        _rib("Rib_%d" % int(zc), zc, half_w, half_h)
+    # Largueros longitudinales (stringers) que unen las costillas.
     for sx in (-1, 1):
-        box("Flank_%d" % sx, (sx * (half_w - 1.0), 4.6, 0.0), (1.6, 9.2, 32.0), "hull")
-        # Juntas cada 16 m (2 por lado) y una ventana larga por lado.
-        for k in (-8.0, 8.0):
-            box("Seam_%d_%d" % (int(k), sx), (sx * (half_w + 0.02), 4.6, k), (0.3, 9.0, 0.3), "beam")
-        # Ventanal alto y largo dividido por montantes (lectura clara de "encendido").
-        for k in (-11.0, -3.7, 3.7, 11.0):
-            box("Win_%d_%d" % (sx, int(k)), (sx * (half_w + 0.05), 6.0, k), (0.05, 2.4, 6.2), "screen")
-        # Franja de seguridad ámbar en el borde superior.
+        box("Stringer_%d" % sx, (sx * (half_w - 1.2), 4.6, 0.0), (0.35, 0.45, 32.0), "beam")
+        box("StringerTop_%d" % sx, (sx * (half_w - 2.2), 9.0, 0.0), (0.30, 0.35, 32.0), "beam")
+    # Placas de chapa: sólo 2 de 4 tramos por lado (huecos a la vista = "en construcción").
+    for sx in (-1, 1):
+        for k, zc in ((0, -12.0), (1, 4.0)):
+            box("Plate_%d_%d" % (sx, k), (sx * (half_w - 0.7), 4.6, zc), (0.55, 8.4, 7.6), "hull")
+        # Viga de borde inferior y una ventana corta por lado.
         box("Stripe_%d" % sx, (sx * (half_w + 0.1), 9.3, 0.0), (0.2, 0.2, 32.0), "safety")
+        box("Win_%d" % sx, (sx * (half_w - 0.35), 6.0, -12.0), (0.05, 1.6, 4.5), "screen")
     box("Keel", (0.0, 0.15, 0.0), (half_w * 1.4, 0.4, 32.0), "beam")
+
+
+def _rib(name, zc, half_w, half_h):
+    # Media costilla: dos trazos que suben del flanco al techo (perfil de sección de casco).
+    tube(name + "_L", (-half_w + 1.0, 2.0, zc), (-half_w + 2.5, half_h - 0.3, zc), 0.14, "frame", 6)
+    tube(name + "_R", (half_w - 1.0, 2.0, zc), (half_w - 2.5, half_h - 0.3, zc), 0.14, "frame", 6)
+    tube(name + "_T", (-half_w + 2.5, half_h - 0.3, zc), (half_w - 2.5, half_h - 0.3, zc), 0.14, "frame", 6)
 
 
 def hull_frame():
@@ -232,40 +285,41 @@ def hull_frame():
 
 
 def gantry_crane():
-    # Pórtico: piernas, viga superior de cajón, carro, cables, gancho y bajo-luz.
+    # Pórtico de grúa reconocible: piernas en celosía, viga principal en celosía, voladizo
+    # con cable, gancho con polea y foco de trabajo colgando.
     for sx in (-1, 1):
         for sz in (-1, 1):
-            box("Leg_%d_%d" % (sx, sz), (sx * 13.5, 6.0, sz * 1.6), (0.4, 12.0, 0.4), "beam")
-        box("LegCap_%d" % sx, (sx * 13.5, 12.2, 0.0), (1.0, 0.7, 3.6), "frame")
-    box("MainGirder", (0.0, 12.8, 0.0), (29.0, 0.9, 1.0), "frame")
-    box("GirderStripe", (0.0, 13.28, 0.62), (28.0, 0.12, 0.10), "safety")
-    for s in (-1, 1):
-        box("TrolleyRail_%d" % s, (0.0, 12.28, s * 0.62), (28.0, 0.18, 0.18), "beam")
-    # Carro y gancho en el centro.
-    box("Trolley", (0.0, 12.2, 0.0), (2.4, 0.8, 2.0), "beam")
-    for s in (-1, 1):
-        tube("HoistCable_%d" % s, (s * 0.35, 11.8, 0.0), (s * 0.35, 3.2, 0.0), 0.05, "cable", 5)
+            truss("Leg_%d_%d" % (sx, sz), (sx * 13.5, 0.0, sz * 1.6),
+                  (sx * 13.5, 12.0, sz * 1.6), 0.55, "frame")
+        box("LegFoot_%d" % sx, (sx * 13.5, 0.25, 0.0), (1.6, 0.5, 3.6), "beam")
+        box("LegCap_%d" % sx, (sx * 13.5, 12.1, 0.0), (1.2, 0.6, 3.6), "frame")
+    truss("MainGirder", (-13.5, 12.6, 0.0), (13.5, 12.6, 0.0), 0.9, "frame", 0.09)
+    box("GirderStripe", (0.0, 13.1, 0.7), (27.0, 0.12, 0.10), "safety")
+    # Carro y gancho.
+    box("Trolley", (0.0, 12.0, 0.0), (2.4, 0.9, 2.0), "beam")
+    for s2 in (-1, 1):
+        tube("HoistCable_%d" % s2, (s2 * 0.35, 11.5, 0.0), (s2 * 0.35, 3.2, 0.0), 0.05, "cable", 4)
     box("HookBlock", (0.0, 3.0, 0.0), (1.4, 1.0, 1.0), "chrome")
-    box("HookBody", (0.0, 2.0, 0.0), (0.45, 1.4, 0.45), "trim")
+    cylinder("Pulley", (0.0, 3.0, 0.0), 0.6, 1.2, "trim", "z", 10)
+    box("HookBody", (0.0, 2.0, 0.0), (0.45, 1.4, 0.45), "beam")
     torus("Hook", (0.0, 1.3, 0.0), 0.45, 0.13, "chrome", "z")
     # Foco de trabajo colgando del pórtico.
-    box("LampHang", (10.0, 12.0, 0.0), (0.08, 1.2, 0.08), "frame")
-    box("LampBody", (10.0, 11.0, 0.0), (1.2, 0.7, 0.9), "beam")
-    box("LampLens", (10.0, 10.62, 0.0), (1.0, 0.06, 0.7), "lamp")
+    tube("LampHang", (10.0, 12.0, 0.0), (10.0, 10.8, 0.0), 0.05, "frame", 4)
+    box("LampBody", (10.0, 10.4, 0.0), (1.2, 0.7, 0.9), "beam")
+    box("LampLens", (10.0, 10.0, 0.0), (1.0, 0.06, 0.7), "lamp")
 
 
 def robot_arm():
-    # Brazo robótico: pedestal, base giratoria, segmento 1 (vertical), codo, segmento 2
-    # (hacia -z y arriba) y cabezal de soldadura con antorcha.
-    cylinder("Pedestal", (0.0, 0.25, 0.0), 1.0, 0.5, "beam", "y", 10)
-    cylinder("Base", (0.0, 0.9, 0.0), 0.75, 0.9, "safety", "y", 10)
-    box("Shoulder", (0.0, 1.5, 0.0), (1.2, 0.8, 1.2), "chrome")
-    tube("Seg1", (0.0, 1.8, 0.0), (0.0, 4.2, -1.4), 0.34, "beam", 8)
-    tube("Piston1", (0.6, 2.0, 0.2), (0.3, 3.9, -1.2), 0.12, "chrome", 6)
-    cylinder("Elbow", (0.0, 4.2, -1.4), 0.45, 1.6, "chrome", "x", 10)
-    tube("Seg2", (0.0, 4.2, -1.4), (0.0, 5.2, -4.4), 0.28, "beam", 8)
-    cylinder("Wrist", (0.0, 5.2, -4.4), 0.30, 1.3, "chrome", "x", 10)
-    tube("Torch", (0.0, 5.2, -4.5), (0.0, 5.0, -6.0), 0.10, "trim", 6)
+    # Brazo articulado con hombro, codo, muñeca y antorcha: juntas cilíndricas marcadas.
+    cylinder("Pedestal", (0.0, 0.25, 0.0), 1.0, 0.5, "beam", "y", 12)
+    cylinder("Base", (0.0, 0.9, 0.0), 0.75, 0.9, "safety", "y", 12)
+    cylinder("Shoulder", (0.0, 1.5, 0.0), 0.62, 1.4, "chrome", "x", 14)
+    tube("Seg1", (0.0, 1.7, 0.0), (0.0, 4.2, -1.4), 0.30, "beam", 10)
+    tube("Piston1", (0.7, 2.0, 0.2), (0.35, 3.9, -1.2), 0.11, "chrome", 8)
+    cylinder("Elbow", (0.0, 4.2, -1.4), 0.48, 1.5, "chrome", "x", 14)
+    tube("Seg2", (0.0, 4.2, -1.4), (0.0, 5.2, -4.4), 0.25, "beam", 10)
+    cylinder("Wrist", (0.0, 5.2, -4.4), 0.30, 1.2, "chrome", "x", 12)
+    tube("Torch", (0.0, 5.2, -4.5), (0.0, 5.0, -6.0), 0.09, "trim", 6)
     cylinder("TorchLight", (0.0, 5.0, -6.0), 0.07, 0.18, "lamp", "z", 6)
 
 
@@ -298,11 +352,48 @@ def bolt_rig():
     cylinder("BoltCap", (0.0, 2.05, 0.0), 0.09, 0.70, "chrome", "y", 8)
 
 
+def hull_backdrop():
+    # Telón: silueta grande del casco del Arca a medio construir (visto desde la pista).
+    # Una serie de grandes cuadernas curvas + placas parciales + vigas maestras que forman
+    # el costado del Arca; escala ~1:1 con la nave, legible como fondo del Astillero.
+    # Se modela de -60..+60 en Z, sección en X-Y, costado hacia -X (mira a la pista).
+    half_w = 40.0
+    half_h = 30.0
+    n_stations = 7
+    z0 = -64.0
+    dz = 128.0 / (n_stations - 1)
+    for i in range(n_stations):
+        zc = z0 + dz * i
+        # Arco principal (de quilla a quilla pasando por lo alto) en el plano X-Y.
+        pts = arc_points((-half_w * 0.5, 6.0, 0.0), half_w * 0.95, 200.0, 340.0, 9)
+        real_pts = [(p[0], p[1], zc) for p in pts]
+        for k in range(len(real_pts) - 1):
+            tube("Rib_%02d_%02d" % (i, k), real_pts[k], real_pts[k + 1], 0.55, "frame", 5)
+    # Largueros longitudinales (vigas maestras a lo largo del casco).
+    for a, b in ((-half_w * 0.5, 6.0), (-half_w * 0.1, 28.0), (half_w * 0.3, 6.0)):
+        tube("Longeron_%d" % int(a), (a, b, z0), (a, b, z0 + dz * (n_stations - 1)),
+             0.4, "beam", 5)
+    # Placas parciales de chapa (algunos tramos cerrados, otros abiertos).
+    for i in range(n_stations - 1):
+        if i % 3 == 0:
+            zc = z0 + dz * (i + 0.5)
+            box("HullPlate_%02d" % i, (-half_w * 0.2, 18.0, zc),
+                (half_w * 0.9, 22.0, dz * 0.7), "hull")
+    # Quilla del Arca (viga maestra central inferior).
+    tube("Keel", (-half_w * 0.5, -2.0, z0), (-half_w * 0.5, -2.0, z0 + dz * (n_stations - 1)),
+         0.8, "beam", 6)
+    # Refuerzos diagonales puntuales (lectura de obra).
+    for i in range(0, n_stations - 2, 2):
+        tube("Brace_%02d" % i, (-half_w * 0.5, 6.0, z0 + dz * i),
+             (-half_w * 0.1, 28.0, z0 + dz * (i + 2)), 0.25, "frame", 5)
+
+
 _BUILDERS = {
     "bracing_deck": bracing_deck,
     "scaffold_tower": scaffold_tower,
     "hull_knee": hull_knee,
     "hull_frame": hull_frame,
+    "hull_backdrop": hull_backdrop,
     "gantry_crane": gantry_crane,
     "robot_arm": robot_arm,
     "work_lamp": work_lamp,
@@ -344,5 +435,6 @@ def build(piece):
         "robot_arm": (6.0, (0.0, 3.0, -2.5)),
         "work_lamp": (3.0, (0.0, 1.6, 0.0)),
         "bolt_rig": (2.2, (0.0, 1.1, 0.0)),
+        "hull_backdrop": (70.0, (-10.0, 14.0, 0.0)),
     }
     camera(*extents[piece])
