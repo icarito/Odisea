@@ -21,6 +21,8 @@ const SHELL_THICKNESS := 0.28
 const HATCH_ANGLES := [45.0, 135.0, 225.0, 315.0]
 const HATCH_SIZE := Vector2(2.5, 2.5)
 # Barandilla en los dos bordes axiales de la cara caminable del techo (con colision).
+# El suelo se prolonga hacia el frente en el acceso para que la palanca (y quien la usa) pise suelo.
+const FRONT_APRON := 1.6
 const RAIL_HEIGHT := 0.8
 const RAIL_THICKNESS := 0.15
 
@@ -51,7 +53,8 @@ func build() -> Array:
 		var radial := Vector3(cos(angle), sin(angle), 0.0)
 		var tangent := Vector3(-radial.y, radial.x, 0.0)
 		var basis := Basis(tangent, -radial, Vector3.BACK)
-		_add_shell(basis, radial, FLOOR_RADIUS + SHELL_THICKNESS * 0.5, metal, "floor")
+		_add_shell(basis, radial, FLOOR_RADIUS + SHELL_THICKNESS * 0.5, metal, "floor",
+			FRONT_APRON if is_front_open(index) else 0.0)
 		if is_hatch(index):
 			_add_hatch_ceiling(basis, radial, metal, beacon)
 		else:
@@ -73,9 +76,9 @@ func build() -> Array:
 func _segment_width(radius: float) -> float:
 	return 2.0 * radius * tan(PI / SEGMENTS) + 0.04
 
-func _add_shell(basis: Basis, radial: Vector3, radius: float, material: Material, surface: String) -> void:
-	var size := Vector3(_segment_width(radius), SHELL_THICKNESS, 2.0 * HALF_DEPTH + SHELL_THICKNESS)
-	_add_box(Transform(basis, CENTER + radial * radius), size, material, surface)
+func _add_shell(basis: Basis, radial: Vector3, radius: float, material: Material, surface: String, front_extra: float = 0.0) -> void:
+	var size := Vector3(_segment_width(radius), SHELL_THICKNESS, 2.0 * HALF_DEPTH + SHELL_THICKNESS + front_extra)
+	_add_box(Transform(basis, CENTER + radial * radius + Vector3.BACK * front_extra * 0.5), size, material, surface)
 
 # Segmento de techo con un hueco HATCH_SIZE: dos tiras axiales y dos tangenciales.
 func _add_hatch_ceiling(basis: Basis, radial: Vector3, material: Material, beacon: Material) -> void:

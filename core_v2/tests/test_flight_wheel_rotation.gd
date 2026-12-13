@@ -361,3 +361,54 @@ func test_drop_through_a_ceiling_hatch_lands_safely_on_the_gallery_floor() -> vo
 		assert_bool(physics._was_grounded).is_true()
 		assert_float(Vector2(o.x, o.y).length()).is_equal_approx(Geom.FLOOR_RADIUS, 0.2)
 		assert_float(o.z).is_between(CZ - Geom.HALF_DEPTH, CZ + Geom.HALF_DEPTH)
+
+func test_air_brake_damps_inertial_velocity_not_the_rotating_frame() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	_spin_up_instantly(wheel)
+	var start := Vector3(4.0, 0.0, CZ + 10.0)
+	pilot.global_transform.origin = start
+	var w := Vector3(0.0, 0.0, Wheel.MAX_OMEGA)
+	pilot.velocity = Vector3(3.0, 0.0, 0.0) - w.cross(start)  # 3 m/s inerciales
+	_fly(pilot, 90, {"roll_left": true, "roll_right": true})
+	var o: Vector3 = pilot.global_transform.origin
+	var v_inertial: Vector3 = pilot.velocity + w.cross(o)
+	# Frenar contra el espacio: v_inercial -> 0 (antes se llevaba v_rot a 0 y arrastraba a co-rotar).
+	assert_float(v_inertial.length()).is_less(0.3)
+
+func test_air_contacts_are_real_and_inertial_velocity_survives_the_lever() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	_spin_up_instantly(wheel)
+	var w := Vector3(0.0, 0.0, Wheel.MAX_OMEGA)
+	# De pie junto a la palanca, la usa y salta lejos del suelo.
+	pilot.global_transform.origin = Vector3(-0.9, -(F - 0.02), CZ + 2.0)
+	pilot.velocity = Vector3.ZERO
+	_fly(pilot, 60)
+	wheel.rotation_lever.interact()
+	pilot.global_transform.origin = Vector3(2.0, -(F - 1.6), CZ)
+	pilot.velocity = -w.cross(pilot.global_transform.origin)
+	physics._was_grounded = false  # el teletransporte del test equivale a despegar
+	_fly(pilot, 300)
+	var o: Vector3 = pilot.global_transform.origin
+	var v_inertial: Vector3 = pilot.velocity + Vector3(0.0, 0.0, wheel.angular_velocity).cross(o)  # la palanca la frena
+	assert_float(v_inertial.length()).is_less(0.05)
+	assert_array(physics.contact_names(pilot, false)).is_empty()
+
+func test_standing_next_to_the_lever_never_sinks_through_the_floor() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	_spin_up_instantly(wheel)
+	# Junto a la palanca (z ~ CZ+3.5, mas alla del borde del casco): el suelo debe llegar hasta ahi.
+	pilot.global_transform.origin = Vector3(-0.9, -(F - 0.02), CZ + 3.5)
+	pilot.velocity = Vector3.ZERO
+	_fly(pilot, 300)
+	var o: Vector3 = pilot.global_transform.origin
+	assert_bool(physics._was_grounded).is_true()
+	assert_float(Vector2(o.x, o.y).length()).is_less(F + 0.05)
+	assert_float(Vector2(o.x, o.y).length()).is_greater(F - 0.1)

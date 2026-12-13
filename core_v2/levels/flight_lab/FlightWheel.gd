@@ -10,9 +10,8 @@ const TARGET_G := 8.422
 const MAX_OMEGA := sqrt(TARGET_G / GalleryGeometry.FLOOR_RADIUS)
 const MAX_RPM := MAX_OMEGA * 60.0 / TAU
 const RAMP_SECONDS := 20.0
-# Salto realista: impulso v=sqrt(2 g h) con g centrifuga local; h=0.7 da un apex medido de ~1.45 m
-# en el marco rotante (la centrifuga cae al subir y actua Coriolis).
-const JUMP_HEIGHT := 0.7
+# Salto realista: impulso v=sqrt(2 g h) con g centrifuga local; h=1.2 da un apex medido ~1.2 m.
+const JUMP_HEIGHT := 1.2
 const SKY_YAW_DEG := 136.0
 const SkyPath := "res://assets/hdris/_unused/ringed_gas_giant_planet.hdr"
 
@@ -93,6 +92,9 @@ func advance_spin_frame(dt: float, frame) -> float:
 func _open_trace() -> void:
 	if OS.get_environment("ODISEA_WHEEL_TRACE") == "0" or get_tree().current_scene != self:
 		return
+	var dir := Directory.new()
+	if dir.file_exists("/tmp/odisea_wheel_trace.log"):
+		dir.rename("/tmp/odisea_wheel_trace.log", "/tmp/odisea_wheel_trace.prev.log")  # no pisar la sesion anterior
 	_trace = File.new()
 	if _trace.open("/tmp/odisea_wheel_trace.log", File.WRITE) != OK:
 		_trace = null
@@ -105,10 +107,8 @@ func trace_tick(controller, info: Dictionary) -> void:
 	var w: float = angular_velocity
 	var v: Vector3 = controller.velocity
 	var v_in: Vector3 = v + Vector3(0.0, 0.0, w).cross(p)
-	var slides := []
-	for i in range(controller.get_slide_count()):
-		var collision = controller.get_slide_collision(i)
-		slides.append(str(collision.collider.name) + "@" + str(stepify(collision.normal.dot(-Vector3(p.x, p.y, 0.0).normalized()), 0.01)))
+	var slides: Array = controller.get_spin_physics().contact_names(controller, info["branch"] == "grounded") \
+		if controller.has_method("get_spin_physics") else []
 	var line := "t=%d w=%.4f branch=%s probe=%s was_gr=%s floor=%s support=%s g=%.2f r=%.2f p=(%.2f,%.2f,%.2f) v_rot=%.2f v_in=%.2f slides=%s rope=%s len=%.2f" % [
 		_trace_ticks, w, info["branch"], str(info["probe"]), str(info["was_gr"]), str(controller.is_on_floor()),
 		str(info["support"]), info["g"], Vector2(p.x, p.y).length(), p.x, p.y, p.z, v.length(), v_in.length(),

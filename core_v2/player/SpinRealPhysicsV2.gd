@@ -37,6 +37,7 @@ var _tumble_timer := 0.0
 var _slide_active := false
 var _was_grounded := false
 var _air_landed := false
+var _air_collider := ""
 func _init() -> void:
 	if spin_omega <= 0.0: spin_omega = SpinFrameScript.omega_for()
 	spin_thruster_dv_remaining = spin_thruster_dv_max
@@ -155,6 +156,17 @@ func tick_tumble_recovery(dt: float, controller) -> bool:
 	_was_grounded = true
 	return true
 # El driver puede vetar el contra-giro (p. ej. con gancho enganchado).
+# Contactos reales del ultimo tick (para diagnostico): slides solo si se uso move_and_slide.
+func contact_names(controller, grounded_branch: bool) -> Array:
+	var names := []
+	if grounded_branch:
+		for i in range(controller.get_slide_count()):
+			names.append(str(controller.get_slide_collision(i).collider.name))
+	elif _air_collider != "":
+		names.append(_air_collider)
+	return names
+func _wheel_driver() -> bool:
+	return is_instance_valid(spin_frame_driver) and spin_frame_driver.has_method("allows_inertial_view")
 func _inertial_view_allowed() -> bool:
 	if not is_instance_valid(spin_frame_driver) or not spin_frame_driver.has_method("allows_inertial_view"):
 		return false
@@ -251,7 +263,14 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 	else:
 		if flight_controls_enabled and input != null and not jumped:
 			if input.roll_left and input.roll_right:
-				controller.velocity *= pow(FLIGHT_BRAKE_DAMPING, dt * 180.0)
+				var brake: float = pow(FLIGHT_BRAKE_DAMPING, dt * 180.0)
+				if _inertial_view_allowed():
+					# Frena contra el espacio: amortigua v inercial, no la del marco rotante (eso
+					# lo acarrearia hacia la co-rotacion con la estacion sin tocarla).
+					var carried: Vector3 = Vector3(0.0, 0.0, spin_omega).cross(controller.global_transform.origin)
+					controller.velocity = (controller.velocity + carried) * brake - carried
+				else:
+					controller.velocity *= brake
 			else:
 				external += FlightControls.flight_direction(view, input) * FLIGHT_ACCEL
 				if input.thruster_boost and not input.crouch:
@@ -261,7 +280,10 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 		_step_airborne(controller, dt, external, thruster, up)
 	var grounded_now: bool = false
 	if not jumped and has_gravity_support(controller.global_transform.origin):
-		grounded_now = _probe_ground(controller) or bool(controller.is_on_floor())
+		# is_on_floor() solo se refresca con move_and_slide (rama grounded); tras despegar queda
+		# rancio en true y metia un tick de friccion de suelo en pleno aire (acarreo). Solo la rueda.
+		var floor_fresh: bool = (grounded and not jumped) if _wheel_driver() else true
+		grounded_now = _probe_ground(controller) or (floor_fresh and bool(controller.is_on_floor()))
 		if grounded_now:
 			spin_thruster_dv_remaining = spin_thruster_dv_max
 	_was_grounded = grounded_now or (not jumped and _air_landed)
@@ -329,6 +351,8 @@ func _step_airborne(controller, dt: float, external: Vector3, thruster: Vector3,
 	var delta: Vector3 = state["position"] - position
 	var impact_speed: float = max(0.0, -controller.velocity.dot(up))
 	var collision = controller.move_and_collide(delta) if delta.length_squared() > 0.0 else null
+	# get_slide_count() solo cambia con move_and_slide: en el aire queda rancio. Esto es el contacto real.
+	_air_collider = str(collision.collider.name) if collision != null and is_instance_valid(collision.collider) else ""
 	if collision == null:
 		controller.velocity = target_vel
 		return
