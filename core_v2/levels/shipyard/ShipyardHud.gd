@@ -36,7 +36,7 @@ func _ready() -> void:
 	_hints.add_font_override("font", font)
 	_hints.add_color_override("font_color", Color(0.7, 0.85, 0.95, 0.9))
 	_hints.add_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
-	_hints.text = "WASD  ·  Shift  ·  E / R  ·  ⤒⤓"
+	_hints.text = "WASD · Mouse · J/K · Space/Ctrl · E"
 	_hints.margin_left = 20
 	# Relativo al alto real del viewport (puede ser 360 en handheld), no un y fijo.
 	_hints.margin_top = get_viewport().size.y - 60

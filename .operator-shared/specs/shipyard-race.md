@@ -114,21 +114,32 @@ R = "fire" si phase >= 1 - fire_fraction  (si no, "vent")
 
 ## 6. Vuelo Zero-G y cuerda (feel original, FD-326)
 
-- **Mover sin boost**: WASD/stick empujan **siempre** (empuje base continuo
-  `BASE_THRUST_ACCEL`, sin boost ni Δv), como el controlador ZeroG original. Nunca se
-  queda varado por falta de Δv de turbo.
-- **Turbo**: Shift / Q / L2 añade empuje fuerte (`TURBO_ACCEL`) que **consume el Δv del
-  traje** (`spin_thruster_dv_remaining`). El Δv **se recarga al cruzar cada aro**
-  (`_refill_turbo_at_ring`) — refuerza el loop de la pista y garantiza impulso.
-- **Cuerda**: hold `E` / clic derecho / RT engancha (anclaje por crosshair); soltar suelta;
-  salto suelta (+ vault).
-- **Reel**: rueda arriba recoge (acorta y tira al anclaje, respeta `rope_reel_speed` del
-  traje), rueda abajo alarga (sube la longitud hasta `max_len`). Acciones `rope_reel_in` /
-  `rope_reel_out`. (Gamepad LB/RB quedan libres: en el mando esos índices son restart; el
-  reel en mando se verá en el pase táctil.)
-- **Clic derecho = sólo gancho** durante la carrera: `interact` se anula en `_apply_flight_input`
-  para que el mismo botón no dispare interacción.
-- **Resaltado del perno objetivo**: anillo tenue en el perno que el crosshair tiene como
-  objetivo (antes de enganchar), vía `ShipyardRingCourse.set_bolt_target`.
-- **Pista de controles**: glifos mínimos (WASD · Shift · E/R · rueda) al entrar; se ocultan
-  al primer movimiento o a los ~6 s. Sin frases (regla "poco texto").
+La pista del Astillero corre en **modo ZERO_G** y reutiliza `ZeroGravityController.step_zero_g`
+(el camino de input del ZeroG original), **no** la lógica de suelo de `SPIN_REAL` (donde A/D
+giraba el yaw por *tank-yaw* + auto-align).
+
+### Tabla tecla→efecto (original y pista = iguales)
+| Entrada | ZeroG original (`step_zero_g`) | Pista del Astillero |
+|---|---|---|
+| `W` / `S` (`move_vec.y`) | Avanzar / retroceder (rel. a cámara) | **igual** |
+| `A` / `D` (`move_vec.x`) | **Strafe** lateral rel. a cámara (NO gira) | **igual** |
+| Mouse | Yaw/pitch (mirar/orientar) | **igual** |
+| `J` / `K` (`roll_left/right`) | Roll (y J+K = freno) | **igual** |
+| `Espacio` (`jump`) | **Subir** (+up) | **igual** (no suelta cuerda) |
+| `Ctrl` (`crouch`) | **Bajar** (−up) | **igual** |
+| `sprint` | ×2 velocidad (`sprint_multiplier`) | **igual** |
+
+### Dinámica
+- `inertia_factor = 1.0` (Newtoniano): la velocidad se conserva; la cuerda y el propulsor
+  escriben velocidad y `step_zero_g` la integra con `move_and_slide`.
+- La pista sincroniza el `ControllerManager` tras cada teleport (`_sync_controller_mode`)
+  para que el primer input ya vaya por ZERO_G (no SPIN_REAL).
+
+### Cuerda
+- **Gancho**: hold `E` / clic derecho / RT (anclaje por crosshair); soltar suelta.
+- **Reel**: rueda arriba `rope_reel_in` (recoge, acorta + tira al anclaje, respeta
+  `rope_reel_speed`); rueda abajo `rope_reel_out` (alarga hasta `max_len`). En mando, el reel
+  va en el pase táctil (LB/RB son restart en #440).
+- **Clic derecho = sólo gancho**: `interact` se anula en vuelo.
+- **Resaltado** del perno objetivo (anillo tenue) antes de enganchar.
+- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · J/K · Space/Ctrl · E); se ocultan al primer movimiento o ~6 s.

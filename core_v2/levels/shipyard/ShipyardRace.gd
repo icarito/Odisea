@@ -152,14 +152,12 @@ func _build_pilot_modules() -> void:
 	if pilot == null:
 		return
 	pilot.set_spin_real_enabled(true)
-	# Sin rotación ni empuje axial en la pista: `spin_omega = 0` deja sólo vuelo libre
-	# recto y el up de la pista. La gravedad global se aparta para que el pilot no pase
-	# al controlador ZERO_G legacy (SPIN_REAL es opt-in del propio pilot).
-	var physics = pilot.get_spin_physics()
-	if physics != null:
-		physics.spin_omega = 0.0
-		physics.a_axial = 0.0
+	# Feel Zero-G ORIGINAL: la pista corre en modo ZERO_G, así `pilot.step` delega en
+	# `ZeroGravityController.step_zero_g` (mismo mapeo que el ZeroG original: W/S avanza-
+	# retrocede, A/D strafe relativo a cámara, mouse mira, J/K roll, Espacio/Ctrl subir/
+	# bajar). Reusamos ese camino, no lo reimplementamos.
 	_force_gravity_mode()
+	_sync_controller_mode()
 	thruster = ThrusterScript.new()
 	thruster.name = "ArkRunThrusterInput"
 	add_child(thruster)
@@ -206,32 +204,19 @@ func _apply_suit() -> void:
 # Entrada de vuelo (Zero-G original): WASD empuja SIEMPRE, suave; boost = turbo que gasta
 # Δv. Todo por el canal de aceleración externa del SPIN_REAL (sólo escribe velocidad: la
 # integración y las colisiones las resuelve el pilot). Determinista: sólo lee input + dt.
-func _apply_flight_input(dt: float, input: InputDataV2) -> void:
-	var physics = pilot.get_spin_physics() if pilot != null else null
-	if physics == null:
-		return
-	# Clic derecho = SOLO gancho en la pista (FD-325 §3): se anula interact mientras corre la
-	# carrera, así el mismo botón no dispara las dos acciones.
+func _apply_flight_input(_dt: float, input: InputDataV2) -> void:
+	# En ZERO_G el movimiento lo resuelve step_zero_g (WASD strafe + mouse + J/K + Space/
+	# Ctrl). Acá sólo: clic derecho = únicamente gancho (interact anulado durante la carrera).
 	if input != null:
 		input.interact = false
 		input.interact_held = false
-	var direction: Vector3 = ThrusterScript.thrust_direction(input.move_vec, _heading_basis(),
-		pilot.get_sim_up())
-	var moviendo: bool = direction.length_squared() > 1e-6
-	# Empuje base continuo (sin boost, sin Δv): el pilot avanza con WASD como en ZeroG.
-	if moviendo:
-		physics.add_spin_external_accel(direction * BASE_THRUST_ACCEL)
-	# Turbo opcional: empuje extra mientras se mantiene boost y queda Δv del traje.
-	var boosting: bool = Input.is_action_pressed("thruster_boost")
-	if moviendo and boosting and physics.spin_thruster_dv_remaining > 0.0:
-		var dv: float = min(physics.spin_thruster_dv_remaining, TURBO_DV_DRAIN * dt)
-		physics.add_spin_external_accel(direction * TURBO_ACCEL)
-		physics.spin_thruster_dv_remaining = max(0.0, physics.spin_thruster_dv_remaining - dv)
 
 # Recarga del Δv del turbo al cruzar un aro: el loop de la pista repone el impulso y
 # garantiza que nunca se quede sin forma de acelerar (el empuje base igual no se agota).
 func _refill_turbo_at_ring() -> void:
-	var physics = pilot.get_spin_physics() if pilot != null else null
+	# ZERO_G no usa el Δv del propulsor de SPIN_REAL; se conserva el hook por compatibilidad
+	# con tests/determinismo (no-op si no hay spin physics).
+	var physics = pilot.get_spin_physics() if pilot != null and pilot.has_method("get_spin_physics") else null
 	if physics != null:
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
 
@@ -345,7 +330,17 @@ func _force_gravity_mode() -> void:
 	if not _gravity_forced:
 		_prev_gravity_mode = int(world.get_current_gravity_mode())
 		_gravity_forced = true
-	world.set_gravity_mode(GravityModes.Mode.SPIN_REAL)
+	world.set_gravity_mode(GravityModes.Mode.ZERO_G)
+
+# Fuerza al ControllerManager del pilot a sincronizar con la gravedad (ZERO_G) tras el
+# teleport: sin esto el modo se resuelve recién en el próximo tick y el primer input
+# iría por SPIN_REAL (A/D giraría).
+func _sync_controller_mode() -> void:
+	if pilot == null:
+		return
+	var cm = pilot.get_node_or_null("ControllerManager")
+	if cm != null and cm.has_method("sync_to_gravity_world"):
+		cm.sync_to_gravity_world()
 
 func _exit_tree() -> void:
 	var suit_os = get_node_or_null("/root/SuitOS")
@@ -413,9 +408,10 @@ func tick(dt: float) -> void:
 	var anchors: Array = course.anchors()
 	var aim: Vector3 = _rope_aim_dir()
 	var reel_dir: float = _rope_reel_dir()
+	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
+	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
 	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
-		false, _rope_prev_pressed, Input.is_action_pressed("jump"), rope_input.touch_toggle_mode,
-		reel_dir)
+		false, _rope_prev_pressed, false, rope_input.touch_toggle_mode, reel_dir)
 	_rope_prev_pressed = Input.is_action_pressed("rope_grapple")
 	# Resaltar el perno objetivo mientras no hay cuerda enganchada.
 	if rope_input.is_attached():
@@ -523,21 +519,32 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 		physics._slide_active = false
 		physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
+	_sync_controller_mode()
 
 # Apunta la cámara 3ra persona hacia la marcha. El CameraRig lo gobierna PlayerControllerV2
 # desde su `yaw`/`pitch` (prefijo identidad en SPIN_REAL), así que se escribe el yaw del
 # controlador, no el transform del rig (que se reconstruye cada tick).
+# Orienta la vista hacia la marcha tras un teleport. En ZERO_G la cámara la gobierna el
+# ZeroGravityController (forward = _last_rolled_basis.z = Basis(UP,yaw)*... .z), así que se
+# fija su `yaw` y `_last_rolled_basis` (no el nodo CameraRig/Yaw, que step_zero_g reconstruye).
 func _face_camera(forward: Vector3) -> void:
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	if flat.length_squared() < 1e-6:
 		return
-	# Con el prefijo identidad, la mirada es Rotation(Y, yaw) * (0,0,-1) = (-sin, 0, -cos).
-	var yaw_value: float = atan2(-flat.x, -flat.z)
+	# forward deseado = (sin(yaw), 0, cos(yaw)) => yaw = atan2(x, z).
+	var yaw_value: float = atan2(flat.x, flat.z)
 	if "yaw" in pilot:
 		pilot.yaw = yaw_value
-	var yaw_node = pilot.get_node_or_null("CameraRig/Yaw")
-	if yaw_node is Spatial:
-		(yaw_node as Spatial).rotation.y = yaw_value
+	var cm = pilot.get_node_or_null("ControllerManager")
+	var zgc = cm.zero_gravity_controller if cm != null and "zero_gravity_controller" in cm else null
+	if zgc != null and "yaw" in zgc:
+		zgc.yaw = yaw_value
+		zgc.pitch = 0.0
+		zgc.roll_angle = 0.0
+		zgc._last_rolled_basis = Basis(Vector3.UP, yaw_value)
+		zgc._last_sync_yaw = yaw_value
+		zgc._last_sync_pitch = 0.0
+		zgc._last_sync_roll = 0.0
 
 # --- Input (solo intents; jamás velocidad ni transform) ---
 
