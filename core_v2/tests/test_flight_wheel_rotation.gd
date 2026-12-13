@@ -125,3 +125,20 @@ func test_anchor_and_rope_length_stay_with_the_wheel_through_spin_and_restore() 
 	assert_bool(rope.is_attached()).is_true()
 	assert_vector3(rope.get_anchor()).is_equal_approx(anchor, TOL)
 	assert_float(rope.get_rope_length()).is_equal_approx(length, 0.00001)
+
+func test_art_preserves_visible_gallery_surfaces_and_lever() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var art: Spatial = wheel.get_node("WheelArt")
+	assert_object(art.get_node_or_null("StaticWheelArt")).is_not_null()
+	assert_bool(wheel.rotation_lever.visible).is_true()
+	var surfaces := {"floor": 0, "ceiling": 0, "wall": 0, "mount": 0}
+	for node in wheel.get_node("Wheel").get_children():
+		if node is MeshInstance and node.has_meta("wheel_surface"):
+			assert_bool(node.visible).is_true()
+			surfaces[node.get_meta("wheel_surface")] += 1
+	assert_int(surfaces["floor"]).is_equal(32)
+	assert_int(surfaces["ceiling"]).is_equal(32)
+	assert_int(surfaces["wall"]).is_equal(61)
+	assert_int(surfaces["mount"]).is_equal(1)
+	assert_int(wheel._anchors.size()).is_equal(4)

@@ -5,15 +5,12 @@ extends Spatial
 
 const MaterialsScript = preload("res://core_v2/levels/flight_lab/FlightWheelMaterials.gd")
 
-const DEFAULT_CENTER := Vector3(0.0, 2.0, -30.0)
-const DEFAULT_RADIUS := 10.0
-const DEFAULT_SEGMENTS := 32
+const Gallery = preload("res://core_v2/levels/flight_lab/FlightWheelGeometry.gd")
 const SECTOR_CODES := ["01", "02", "03", "04"]
 
 var _pal: Dictionary = {}
 var _acc: Dictionary = {}
 var _unit_box: CubeMesh
-var _unit_cyl: CylinderMesh
 var _unit_sphere: SphereMesh
 var _built := false
 
@@ -30,43 +27,35 @@ func _build_art() -> void:
 	_pal = MaterialsScript.build_palette()
 	_init_primitives()
 
-	var center: Vector3 = host.RingCenter if "RingCenter" in host else DEFAULT_CENTER
-	var radius: float = float(host.RingRadius) if "RingRadius" in host else DEFAULT_RADIUS
-	var segments: int = int(host.RingSegments) if "RingSegments" in host else DEFAULT_SEGMENTS
-	var anchors: Array = host._anchors if "_anchors" in host else []
-
-	_hide_greybox_visuals(host)
+	_restyle_gallery(host.get_node("Wheel"))
 	_tune_environment(host)
-	_build_modular_ring(center, radius, segments)
-	_build_anchor_assemblies(center, radius, segments, anchors)
+	_build_modular_ring()
+	_build_anchor_assemblies(host._anchors)
 	_commit_static_art()
-	_build_sector_plates(center, radius, segments)
-	_build_work_lights(center, radius, segments, anchors)
+	_build_sector_plates()
+	_build_work_lights(host._anchors)
 
 func _init_primitives() -> void:
 	_unit_box = CubeMesh.new()
 	_unit_box.size = Vector3.ONE
-	_unit_cyl = CylinderMesh.new()
-	_unit_cyl.top_radius = 0.5
-	_unit_cyl.bottom_radius = 0.5
-	_unit_cyl.height = 1.0
-	_unit_cyl.radial_segments = 10
-	_unit_cyl.rings = 1
 	_unit_sphere = SphereMesh.new()
 	_unit_sphere.radius = 0.5
 	_unit_sphere.height = 1.0
 	_unit_sphere.radial_segments = 16
 	_unit_sphere.rings = 10
 
-func _hide_greybox_visuals(host: Node) -> void:
-	var wheel := host.get_node_or_null("Wheel")
-	if wheel != null:
-		for child in wheel.get_children():
-			if child is MeshInstance:
-				(child as MeshInstance).visible = false
-	for child in host.get_children():
-		if child is MeshInstance:
-			(child as MeshInstance).visible = false
+# El revestimiento hereda el volumen del collider y deja visibles el suelo,
+# el techo, los mamparos y el montaje real de la palanca.
+func _restyle_gallery(wheel: Node) -> void:
+	var finish := {"floor": "hull_trim", "ceiling": "hull_painted", "wall": "hull_painted", "mount": "hull_ochre"}
+	for child in wheel.get_children():
+		if not child is MeshInstance:
+			continue
+		var mesh := child as MeshInstance
+		if mesh.has_meta("wheel_surface"):
+			mesh.material_override = _pal[finish[mesh.get_meta("wheel_surface")]]
+		elif mesh.mesh is SphereMesh:
+			mesh.visible = false
 
 func _tune_environment(host: Node) -> void:
 	var world_env := host.get_node_or_null("WorldEnvironment") as WorldEnvironment
@@ -99,118 +88,42 @@ func _add_box(mat_key: String, frame: Transform, offset: Vector3, size: Vector3)
 	var local := Transform(Basis.IDENTITY.scaled(size), offset)
 	_add_mesh(mat_key, _unit_box, frame * local)
 
-func _add_cyl(mat_key: String, frame: Transform, offset: Vector3, basis: Basis, size: Vector3) -> void:
-	var local := Transform(basis.scaled(size), offset)
-	_add_mesh(mat_key, _unit_cyl, frame * local)
-
-func _segment_frame(center: Vector3, radius: float, segments: int, index: int) -> Transform:
-	var angle: float = TAU * float(index) / float(segments)
+func _segment_frame(radius: float, index: int) -> Transform:
+	var angle: float = TAU * float(index) / float(Gallery.SEGMENTS)
 	var radial := Vector3(cos(angle), sin(angle), 0.0)
 	var tangent := Vector3(-radial.y, radial.x, 0.0)
-	var point: Vector3 = center + radial * radius
-	return Transform(Basis(tangent, -radial, Vector3.BACK), point)
+	return Transform(Basis(tangent, -radial, Vector3.BACK), Gallery.CENTER + radial * radius)
 
-func _build_modular_ring(center: Vector3, radius: float, segments: int) -> void:
-	for i in range(segments):
-		var frame := _segment_frame(center, radius, segments, i)
-		var mod8: int = i % 8
-		var is_anchor: bool = mod8 == 0
-		var is_flank: bool = mod8 == 1 or mod8 == 7
-		var is_pod: bool = mod8 == 4
-
-		# Núcleo modular con junta marcada entre segmentos
-		var core_mat := "hull_trim" if is_anchor else "hull_painted"
-		_add_box(core_mat, frame, Vector3.ZERO, Vector3(1.88, 1.66, 1.66))
-
-		# Labios estructurales interior (+Y) y exterior (-Y)
-		var rim_mat := "hull_ochre" if (is_anchor or is_flank) else "hull_trim"
-		_add_box(rim_mat, frame, Vector3(0.0, 0.84, 0.0), Vector3(1.78, 0.14, 1.76))
-		_add_box("hull_trim", frame, Vector3(0.0, -0.84, 0.0), Vector3(1.78, 0.14, 1.76))
-
-		# Panel frontal / blindaje de bahía y franjas de seguridad a 45°
-		if is_flank:
-			_add_box("hull_ochre", frame, Vector3(0.0, -0.18, 0.86), Vector3(1.66, 0.94, 0.10))
-			_add_box("hazard", frame, Vector3(0.0, 0.72, 0.89), Vector3(1.68, 0.24, 0.07))
-			_add_box("hazard", frame, Vector3(0.0, 0.72, -0.89), Vector3(1.68, 0.24, 0.07))
-			_add_box("chrome", frame, Vector3(0.0, 0.94, 0.56), Vector3(1.42, 0.06, 0.06))
-		elif not is_anchor:
-			_add_box("grate", frame, Vector3(0.0, 0.915, 0.0), Vector3(1.62, 0.03, 1.18))
-			_add_box("steel_rib", frame, Vector3(0.0, 0.92, 0.66), Vector3(1.70, 0.06, 0.10))
-			_add_box("steel_rib", frame, Vector3(0.0, 0.92, -0.66), Vector3(1.70, 0.06, 0.10))
-			if i % 2 == 1:
-				_add_box("hull_trim", frame, Vector3(0.0, 0.0, 0.86), Vector3(1.24, 0.88, 0.08))
-
-		# Conductos perimetrales funcionales y baranda tubular exterior de servicio
-		_add_box("chrome", frame, Vector3(0.0, -0.56, 0.90), Vector3(1.96, 0.08, 0.08))
-		_add_box("cable", frame, Vector3(0.0, -0.42, 0.88), Vector3(1.96, 0.07, 0.07))
-		_add_box("cable", frame, Vector3(0.0, 0.44, -0.88), Vector3(1.96, 0.08, 0.08))
-		if not is_anchor and not is_pod:
-			_add_box("chrome", frame, Vector3(0.0, -1.06, 0.58), Vector3(1.96, 0.05, 0.05))
-			_add_box("chrome", frame, Vector3(0.0, -1.06, -0.58), Vector3(1.96, 0.05, 0.05))
-
-		# Costillas estructurales pesadas cada 2 módulos
-		if i % 2 == 0:
-			_add_rib_collar(frame, -0.96, 0.22)
-
-		# Estación de anclaje reforzada (doble costilla + cuna exterior)
-		if is_anchor:
-			_add_rib_collar(frame, -0.86, 0.24)
-			_add_rib_collar(frame, 0.86, 0.24)
-			_add_box("hazard", frame, Vector3(0.0, 0.88, 0.28), Vector3(1.48, 0.07, 0.24))
-			_add_box("steel_rib", frame, Vector3(0.0, -1.16, 0.0), Vector3(1.74, 0.48, 1.38))
-			_add_box("hull_ochre", frame, Vector3(0.0, -1.24, 0.71), Vector3(1.32, 0.28, 0.08))
-			_add_box("steel_rib", frame, Vector3(0.0, -0.26, 0.90), Vector3(1.24, 0.96, 0.08))
-
-		# Pods diagonales de mantenimiento, propulsores y focos de obra
-		if is_pod:
-			_add_maintenance_pod(frame, i)
-
-func _add_rib_collar(frame: Transform, x_off: float, width: float) -> void:
-	_add_box("steel_rib", frame, Vector3(x_off, 0.0, 0.91), Vector3(width, 1.96, 0.18))
-	_add_box("steel_rib", frame, Vector3(x_off, 0.0, -0.91), Vector3(width, 1.96, 0.18))
-	_add_box("steel_rib", frame, Vector3(x_off, 0.91, 0.0), Vector3(width, 0.16, 1.98))
-	_add_box("steel_rib", frame, Vector3(x_off, -0.94, 0.0), Vector3(width + 0.04, 0.24, 2.02))
-
-func _add_maintenance_pod(frame: Transform, seg_index: int) -> void:
-	_add_box("steel_rib", frame, Vector3(0.0, -1.22, 0.0), Vector3(1.62, 0.66, 1.34))
-	_add_box("hull_ochre", frame, Vector3(0.0, -1.18, 0.70), Vector3(1.18, 0.30, 0.08))
-	# Focos de trabajo industriales (frente y dorso) pegados al casco
-	_add_box("lamp", frame, Vector3(0.0, -0.96, 0.78), Vector3(0.86, 0.14, 0.10))
-	_add_box("lamp", frame, Vector3(0.0, -0.96, -0.78), Vector3(0.86, 0.14, 0.10))
-	for side in [-1.0, 1.0]:
-		_add_cyl("chrome", frame, Vector3(side * 0.54, -1.62, 0.0), Basis.IDENTITY, Vector3(0.28, 0.30, 0.28))
-		_add_box("steel_rib", frame, Vector3(side * 0.88, -1.04, 0.0), Vector3(0.14, 0.42, 1.18))
-	_add_box("beacon", frame, Vector3(0.0, -1.66, 0.0), Vector3(0.22, 0.16, 0.22))
-	# Sutil asimetría funcional: mástil de telemetría/baliza en pods 12 y 28
-	if seg_index == 12 or seg_index == 28:
-		_add_box("chrome", frame, Vector3(0.42, -2.02, -0.22), Vector3(0.06, 0.95, 0.06))
-		_add_box("beacon", frame, Vector3(0.42, -2.52, -0.22), Vector3(0.14, 0.14, 0.14))
-
-func _build_anchor_assemblies(center: Vector3, radius: float, segments: int, anchors: Array) -> void:
-	for k in range(4):
-		var seg_index: int = k * 8
-		var frame := _segment_frame(center, radius, segments, seg_index)
-		var anchor_pos: Vector3 = anchors[k] if k < anchors.size() else frame.xform(Vector3(0.0, 0.95, 0.95))
-		var anchor_frame := Transform(frame.basis, anchor_pos)
-
-		# Yugo estructural anclado al borde interno-frontal del casco
-		_add_box("steel_rib", frame, Vector3(-0.46, 0.78, 0.78), Vector3(0.16, 0.44, 0.46))
-		_add_box("steel_rib", frame, Vector3(0.46, 0.78, 0.78), Vector3(0.16, 0.44, 0.46))
-		_add_box("steel_rib", frame, Vector3(0.0, 0.62, 0.82), Vector3(1.08, 0.20, 0.34))
-
-		# Aro mecánico cromado alrededor del núcleo cian
-		_add_box("chrome", anchor_frame, Vector3(0.0, 0.36, 0.0), Vector3(0.84, 0.08, 0.14))
-		_add_box("chrome", anchor_frame, Vector3(0.0, -0.36, 0.0), Vector3(0.84, 0.08, 0.14))
-		_add_box("chrome", anchor_frame, Vector3(-0.39, 0.0, 0.0), Vector3(0.08, 0.74, 0.14))
-		_add_box("chrome", anchor_frame, Vector3(0.39, 0.0, 0.0), Vector3(0.08, 0.74, 0.14))
-
-		# Núcleo luminoso de anclaje exactamente en anchor_pos
-		_add_mesh("anchor_core", _unit_sphere, Transform(Basis.IDENTITY.scaled(Vector3.ONE * 0.64), anchor_pos))
-
-		# Dos focos compactos de trabajo flanqueando la bahía de anclaje
+func _build_modular_ring() -> void:
+	var skin_radius: float = Gallery.FLOOR_RADIUS + Gallery.SHELL_THICKNESS
+	var wall_radius: float = (Gallery.FLOOR_RADIUS + Gallery.CEILING_RADIUS) * 0.5
+	var face: float = Gallery.HALF_DEPTH + Gallery.SHELL_THICKNESS * 0.5
+	for index in range(Gallery.SEGMENTS):
+		var shell := _segment_frame(skin_radius, index)
+		_add_box("steel_rib", shell, Vector3(0.0, -0.045, 0.0), Vector3(0.15, 0.11, 2.0 * Gallery.HALF_DEPTH))
 		for side in [-1.0, 1.0]:
-			_add_box("steel_rib", frame, Vector3(side * 0.68, 0.38, 0.93), Vector3(0.22, 0.20, 0.16))
-			_add_box("lamp", frame, Vector3(side * 0.68, 0.38, 1.02), Vector3(0.16, 0.12, 0.05))
+			_add_box("chrome", shell, Vector3(0.0, -0.05, side * (face - 0.08)), Vector3(2.40, 0.10, 0.11))
+		var wall := _segment_frame(wall_radius, index)
+		_add_box("hull_trim", wall, Vector3(0.0, 0.0, -face - 0.035), Vector3(1.92, 2.65, 0.08))
+		if Gallery.is_front_open(index):
+			continue
+		_add_box("hull_trim", wall, Vector3(0.0, 0.0, face + 0.035), Vector3(1.92, 2.65, 0.08))
+		if index % 4 == 0:
+			_add_box("hull_ochre", wall, Vector3(0.0, -0.73, face + 0.08), Vector3(1.68, 0.44, 0.06))
+		# Marcadores en los dos flancos del acceso, sobre los mamparos sólidos.
+		if Gallery.is_front_open(index - 1) or Gallery.is_front_open(index + 1):
+			_add_box("hazard", wall, Vector3(0.0, 0.0, face + 0.09), Vector3(0.48, 2.18, 0.05))
+			_add_box("lamp", wall, Vector3(0.0, 1.18, face + 0.09), Vector3(0.52, 0.12, 0.05))
+
+func _build_anchor_assemblies(anchors: Array) -> void:
+	for index in range(anchors.size()):
+		var anchor: Vector3 = anchors[index]
+		var frame := _segment_frame(0.0, index * 8)
+		var mount := Transform(frame.basis, anchor)
+		for side in [-1.0, 1.0]:
+			_add_box("chrome", mount, Vector3(0.0, side * 0.36, 0.0), Vector3(0.84, 0.08, 0.14))
+			_add_box("chrome", mount, Vector3(side * 0.39, 0.0, 0.0), Vector3(0.08, 0.74, 0.14))
+		_add_mesh("anchor_core", _unit_sphere, Transform(Basis.IDENTITY.scaled(Vector3.ONE * 0.64), anchor))
 
 func _commit_static_art() -> void:
 	if _acc.empty():
@@ -229,19 +142,20 @@ func _commit_static_art() -> void:
 	mi.mesh = merged
 	add_child(mi)
 
-func _build_sector_plates(center: Vector3, radius: float, segments: int) -> void:
+func _build_sector_plates() -> void:
 	var holder := Spatial.new()
 	holder.name = "SectorPlates"
 	add_child(holder)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.06, 0.76)
 	for k in range(4):
-		var angle: float = TAU * float(k * 8) / float(segments)
-		var radial := Vector3(cos(angle), sin(angle), 0.0)
-		# Desplazamiento radial exterior limpio: deja margen generoso respecto al anclaje cian en 01..04.
-		var radial_offset: float = 0.32 if (k % 2 == 0) else 0.24
-		var pos_front: Vector3 = center + radial * (radius + radial_offset) + Vector3.BACK * 0.96
-		var pos_back: Vector3 = center + radial * (radius + radial_offset) - Vector3.BACK * 0.96
+		var frame := _segment_frame(Gallery.FLOOR_RADIUS - 0.62, k * 8)
+		var face: float = Gallery.HALF_DEPTH + Gallery.SHELL_THICKNESS * 0.5 + 0.14
+		var pos_front: Vector3 = frame.origin + Vector3.BACK * face
+		var pos_back: Vector3 = frame.origin - Vector3.BACK * face
+		if Gallery.is_front_open(k * 8):
+			# La placa 04 queda en el borde del suelo, por debajo de la abertura.
+			pos_front -= frame.basis.y * 0.75
 		var mat := MaterialsScript.make_sector_plate_material(SECTOR_CODES[k])
 
 		var front := MeshInstance.new()
@@ -260,7 +174,7 @@ func _build_sector_plates(center: Vector3, radius: float, segments: int) -> void
 		back.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(back)
 
-func _build_work_lights(center: Vector3, radius: float, segments: int, anchors: Array) -> void:
+func _build_work_lights(anchors: Array) -> void:
 	var gate: Node = get_node_or_null("/root/GLES3VendorGate")
 	var low_tier: bool = gate != null and gate.has_method("is_low_tier") and bool(gate.is_low_tier())
 	if low_tier:
@@ -269,9 +183,9 @@ func _build_work_lights(center: Vector3, radius: float, segments: int, anchors: 
 	holder.name = "WorkLights"
 	add_child(holder)
 	# 4 luces cálidas locales de obra (sin sombra) iluminando las bahías y el relieve metálico
-	for k in range(4):
-		var frame := _segment_frame(center, radius, segments, k * 8)
-		var anchor_pos: Vector3 = anchors[k] if k < anchors.size() else frame.xform(Vector3(0.0, 0.95, 0.95))
+	for k in range(anchors.size()):
+		var frame := _segment_frame(0.0, k * 8)
+		var anchor_pos: Vector3 = anchors[k]
 		var light := OmniLight.new()
 		light.name = "BayWorkLight_%02d" % (k + 1)
 		light.light_color = Color(1.0, 0.84, 0.58)

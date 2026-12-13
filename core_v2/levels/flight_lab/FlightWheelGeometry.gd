@@ -9,6 +9,9 @@ const SEGMENTS := 32
 const LEVER_MOUNT := Vector3(0, -10.55, -27.2)
 const SHELL_THICKNESS := 0.28
 
+static func is_front_open(index: int) -> bool:
+	return index >= 23 and index <= 25
+
 func build() -> Array:
 	var metal := SpatialMaterial.new()
 	metal.albedo_color = Color(0.27, 0.32, 0.36)
@@ -26,11 +29,11 @@ func build() -> Array:
 		var radial := Vector3(cos(angle), sin(angle), 0.0)
 		var tangent := Vector3(-radial.y, radial.x, 0.0)
 		var basis := Basis(tangent, -radial, Vector3.BACK)
-		_add_shell(basis, radial, FLOOR_RADIUS + SHELL_THICKNESS * 0.5, metal)
-		_add_shell(basis, radial, CEILING_RADIUS - SHELL_THICKNESS * 0.5, metal)
+		_add_shell(basis, radial, FLOOR_RADIUS + SHELL_THICKNESS * 0.5, metal, "floor")
+		_add_shell(basis, radial, CEILING_RADIUS - SHELL_THICKNESS * 0.5, metal, "ceiling")
 		_add_wall(basis, radial, -HALF_DEPTH, metal)
 		# Tres tramos abiertos hacia el piloto en la parte baja de la cara frontal.
-		if index < 23 or index > 25:
+		if not is_front_open(index):
 			_add_wall(basis, radial, HALF_DEPTH, metal)
 		if index % 8 == 0:
 			var anchor: Vector3 = CENTER + radial * 10.5 + Vector3.BACK * 2.9
@@ -38,22 +41,22 @@ func build() -> Array:
 			_add_anchor(anchor, basis, beacon, safety)
 	var mount_height: float = FLOOR_RADIUS + LEVER_MOUNT.y
 	var mount_center: Vector3 = LEVER_MOUNT - Vector3.UP * mount_height * 0.5
-	_add_box(Transform(Basis.IDENTITY, mount_center), Vector3(0.5, mount_height, 1.25), metal)
+	_add_box(Transform(Basis.IDENTITY, mount_center), Vector3(0.5, mount_height, 1.25), metal, "mount")
 	return anchors
 
 func _segment_width(radius: float) -> float:
 	return 2.0 * radius * tan(PI / SEGMENTS) + 0.04
 
-func _add_shell(basis: Basis, radial: Vector3, radius: float, material: Material) -> void:
+func _add_shell(basis: Basis, radial: Vector3, radius: float, material: Material, surface: String) -> void:
 	var size := Vector3(_segment_width(radius), SHELL_THICKNESS, 2.0 * HALF_DEPTH + SHELL_THICKNESS)
-	_add_box(Transform(basis, CENTER + radial * radius), size, material)
+	_add_box(Transform(basis, CENTER + radial * radius), size, material, surface)
 
 func _add_wall(basis: Basis, radial: Vector3, depth: float, material: Material) -> void:
 	var radius: float = (FLOOR_RADIUS + CEILING_RADIUS) * 0.5
 	var size := Vector3(_segment_width(FLOOR_RADIUS), FLOOR_RADIUS - CEILING_RADIUS, SHELL_THICKNESS)
-	_add_box(Transform(basis, CENTER + radial * radius + Vector3.BACK * depth), size, material)
+	_add_box(Transform(basis, CENTER + radial * radius + Vector3.BACK * depth), size, material, "wall")
 
-func _add_box(pose: Transform, size: Vector3, material: Material) -> void:
+func _add_box(pose: Transform, size: Vector3, material: Material, surface: String) -> void:
 	var shape := BoxShape.new()
 	shape.extents = size * 0.5
 	var collision := CollisionShape.new()
@@ -65,6 +68,7 @@ func _add_box(pose: Transform, size: Vector3, material: Material) -> void:
 	var panel := MeshInstance.new()
 	panel.mesh = mesh
 	panel.material_override = material
+	panel.set_meta("wheel_surface", surface)
 	panel.transform = pose
 	add_child(panel)
 
