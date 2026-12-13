@@ -199,3 +199,98 @@ func _run_corrida(record_live: bool, stream: Array) -> Dictionary:
 	prov.set_live_mode()
 	scene.free()
 	return result
+
+# (consolidado de #449) El notch acumulado en _input se consume UNA vez por tick: misma
+# entrada => misma longitud.
+func test_reel_notch_is_consumed_once_per_tick_deterministically() -> void:
+	var lengths := []
+	for _run in range(2):
+		var scene = _scene()
+		scene.fast_forward(1)
+		var bolts := []
+		for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+			bolts.append((a as Spatial).global_transform.origin)
+		scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+		scene.fast_forward(1)
+		var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+		Input.action_press("rope_grapple")
+		scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+		scene._rope_prev_pressed = true
+		scene._input(_wheel(BUTTON_WHEEL_UP, true))
+		scene._input(_wheel(BUTTON_WHEEL_UP, true))
+		scene.tick(DT)
+		lengths.append(stepify(scene.rope_input.get_rope().get_rope_length(), 0.0001))
+		Input.action_release("rope_grapple")
+		scene._rope_prev_pressed = false
+		scene.free()
+	assert_float(lengths[0]).is_equal(lengths[1])
+
+# (consolidado de #449) Orden real de _input en Godot 3: el Pilot (hijo) recibe el evento
+# ANTES que la escena. Se simula así (pilot._input primero). El zoom no queda colgado y la
+# cuerda recoge.
+func test_wheel_event_pilot_first_still_reels_without_zoom() -> void:
+	var scene = _scene()
+	scene.fast_forward(1)
+	var bolts := []
+	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+		bolts.append((a as Spatial).global_transform.origin)
+	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+	scene.fast_forward(1)
+	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	scene._rope_prev_pressed = true
+	assert_bool(scene.rope_input.is_attached()).is_true()
+	var prov = scene.pilot.input_provider
+	var len0: float = scene.rope_input.get_rope().get_rope_length()
+	var ev := _wheel(BUTTON_WHEEL_UP, true)
+	scene.pilot._input(ev)   # hijo primero
+	scene._input(ev)         # raíz después: reel + zoom 0
+	scene.tick(DT)
+	assert_float(float(prov.zoom_delta_accum)).override_failure_message(
+		"zoom 0 aunque el Pilot procese primero").is_equal_approx(0.0, 0.001)
+	assert_float(scene.rope_input.get_rope().get_rope_length()).is_less(len0)
+	Input.action_release("rope_grapple")
+	scene._rope_prev_pressed = false
+	scene.free()
+
+# (consolidado de #449) Variante por Input.parse_input_event: el zoom no queda colgado y la
+# cuerda no se alarga. (El despacho a _input no se garantiza en el runner headless: se
+# documenta; la funcionalidad exacta se cubre con el handler directo.)
+func test_wheel_via_parse_input_event_does_not_leave_zoom() -> void:
+	var scene = _scene()
+	scene.fast_forward(1)
+	var bolts := []
+	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
+		bolts.append((a as Spatial).global_transform.origin)
+	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+	scene.fast_forward(1)
+	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	scene._rope_prev_pressed = true
+	var prov = scene.pilot.input_provider
+	var len0: float = scene.rope_input.get_rope().get_rope_length()
+	Input.parse_input_event(_wheel(BUTTON_WHEEL_UP, true))
+	Input.parse_input_event(_wheel(BUTTON_WHEEL_UP, false))
+	yield(get_tree(), "idle_frame")
+	yield(get_tree(), "physics_frame")
+	assert_float(float(prov.zoom_delta_accum)).override_failure_message(
+		"rueda con cuerda no debe dejar zoom").is_equal_approx(0.0, 0.001)
+	assert_float(scene.rope_input.get_rope().get_rope_length()).is_less_equal(len0)
+	Input.action_release("rope_grapple")
+	scene._rope_prev_pressed = false
+	scene.free()
+
+# Review #448: el pinch (táctil) SÍ marca el dispositivo como touch; la rueda (add_rope_reel)
+# NO lo cambia (sigue siendo el que era). Evita que un jugador de desktop quede como touch.
+func test_touch_pinch_marks_touch_but_wheel_does_not() -> void:
+	var prov = InputProviderV2.new()
+	# Partir de un dispositivo conocido (keyboard).
+	prov.last_input_device = InputProviderV2.INPUT_DEVICE_KEYBOARD
+	# Rueda (reel): NO cambia el dispositivo.
+	prov.add_rope_reel(-1.0)
+	assert_str(prov.get_active_input_device()).is_equal(InputProviderV2.INPUT_DEVICE_KEYBOARD)
+	# Pinch (zoom táctil): SÍ marca touch.
+	prov.add_touch_camera_zoom(1.0)
+	assert_str(prov.get_active_input_device()).is_equal(InputProviderV2.INPUT_DEVICE_TOUCH)
