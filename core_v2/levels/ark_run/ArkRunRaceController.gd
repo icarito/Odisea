@@ -4,6 +4,12 @@ class_name ArkRunRaceController
 # FD-324 F6 — cronometro determinista, reinicio instantaneo y fantasma del mejor
 # intento desde replay. Presentacion pura: acumula delta de simulacion y poses;
 # no toca fisica, no recarga la escena y no escribe .oys.
+#
+# FD-326 F0 — lista ORDENADA de aros (carreras del astillero). Extiende lo anterior:
+# sin aros (`set_rings([])`) el comportamiento es el de siempre (cierre en Motor).
+# Con aros, `observe_rings()` cierra la carrera al pasar el ultimo; `last_ring_index`
+# es el respawn (ultimo aro alcanzado) y `respawn_requested` lo reproduce la escena.
+# Tambien modela peligros ciclicos deterministas de la pista (funcion de t_sim).
 
 const EPSILON := 1e-9
 
@@ -12,6 +18,10 @@ signal race_finished(summary)
 signal best_improved(summary)
 signal restart_requested()
 signal ghost_saved(trace)
+signal ring_passed(index, ring)
+signal rings_completed(summary)
+signal respawn_requested(ring_index, position)
+signal hazard_state_changed(hazard_id, state)
 
 export(float) var engine_z_max := -940.0
 export(float) var sample_interval := 0.1
@@ -26,9 +36,15 @@ var best_time_sec := INF
 var last_time_sec := INF
 var margin_pct := 0.0
 var ghost_trace: Array = []
+# FD-326: aros ordenados [{index, position, radius}] y progreso de la corrida actual.
+var rings: Array = []
+# Indice del ultimo aro alcanzado: -1 = todavía en el spawn (respawn al punto de salida).
+var last_ring_index := -1
+var respawn_count := 0
 var _current_trace: Array = []
 var _next_sample_time := 0.0
 var _run_count := 0
+var _last_hazard_states: Dictionary = {}
 var _ghost_mesh: MeshInstance = null
 var _ghost_material: SpatialMaterial = null
 
@@ -43,6 +59,8 @@ func _begin() -> void:
 	last_time_sec = INF
 	_current_trace = []
 	_next_sample_time = 0.0
+	last_ring_index = -1
+	respawn_count = 0
 	_run_count += 1
 	emit_signal("race_started")
 
@@ -91,6 +109,109 @@ func finish_run(basis: Basis = Basis.IDENTITY) -> Dictionary:
 		emit_signal("ghost_saved", ghost_trace)
 	emit_signal("race_finished", summary)
 	return summary
+
+# Apoyo para escenas que no cierran por z (carreras de aros): solo avanza y muestrea.
+func advance(dt: float, pos: Vector3, basis: Basis = Basis.IDENTITY) -> Dictionary:
+	if not running:
+		return {"running": false, "t_run": t_run, "finished": finished}
+	if dt > 0.0:
+		t_run += dt
+	if t_run + EPSILON >= _next_sample_time:
+		_record_pose(t_run, pos, basis)
+		_next_sample_time += max(sample_interval, 1e-3)
+	return {"running": true, "t_run": t_run, "finished": false}
+
+# --- FD-326: aros ordenados, respawn y peligros ciclicos ---
+
+func set_rings(ring_list: Array) -> void:
+	rings = ring_list.duplicate(true)
+
+func has_finish_condition() -> bool:
+	return not rings.empty()
+
+# Primer aro pendiente de la lista; null si ya se completaron todos.
+func next_ring():
+	if last_ring_index + 1 < rings.size():
+		return rings[last_ring_index + 1]
+	return null
+
+func next_ring_index() -> int:
+	return int(clamp(last_ring_index + 1, 0, max(0, rings.size() - 1)))
+
+# Avance con aros: recorre en orden y cierra la carrera al pasar el ultimo.
+# Los aros cruzados fuera de orden no cuentan (el atajo no saltea obligatorios).
+func observe_rings(pos: Vector3, basis: Basis = Basis.IDENTITY) -> Dictionary:
+	advance(0.0, pos, basis)
+	if not running:
+		return {"running": false, "t_run": t_run, "finished": finished}
+	while last_ring_index + 1 < rings.size():
+		var ring: Dictionary = rings[last_ring_index + 1]
+		var center: Vector3 = ring.get("position", Vector3.ZERO)
+		var radius: float = max(float(ring.get("radius", 6.0)), 0.001)
+		if pos.distance_to(center) > radius:
+			break
+		last_ring_index += 1
+		emit_signal("ring_passed", last_ring_index, ring)
+	if last_ring_index >= rings.size() - 1:
+		var summary: Dictionary = finish_run(basis)
+		emit_signal("rings_completed", summary)
+		return summary
+	return {"running": true, "t_run": t_run, "finished": false}
+
+# Posicion de respawn: ultimo aro alcanzado; antes del primero, el punto de salida.
+func respawn_position(spawn: Vector3) -> Vector3:
+	if last_ring_index < 0 or last_ring_index >= rings.size():
+		return spawn
+	var center: Vector3 = rings[last_ring_index].get("position", spawn)
+	var radius: float = max(float(rings[last_ring_index].get("radius", 6.0)), 0.001)
+	# Retoma en el borde del aro mirando hacia el siguiente: queda fuera del volumen de
+	# paso (no vuelve a disparar el mismo aro) y con rumbo ya resuelto hacia adelante.
+	var toward: Vector3 = Vector3.ZERO
+	if last_ring_index + 1 < rings.size():
+		toward = (rings[last_ring_index + 1].get("position", center) - center)
+	if toward.length_squared() > EPSILON:
+		return center + toward.normalized() * (radius + 1.0)
+	return center
+
+# Pide respawn instantaneo: el cronometro sigue corriendo (castigo = tiempo perdido).
+# No rearma el cronometro ni toca el fantasma.
+func request_respawn(spawn: Vector3) -> Dictionary:
+	respawn_count += 1
+	var target: Vector3 = respawn_position(spawn)
+	emit_signal("respawn_requested", last_ring_index, target)
+	return {"ring_index": last_ring_index, "position": target, "respawning": true}
+
+# Estado de un peligro ciclico a tiempo `t`: [0,1) dentro del periodo, en el fuego si
+# `u >= fire_fraction`. Determinista: solo funcion de t y del diccionario del peligro.
+static func cyclic_hazard_state(hazard: Dictionary, t: float) -> String:
+	var period: float = max(float(hazard.get("period", 4.0)), 0.001)
+	var fire_fraction: float = clamp(float(hazard.get("fire_fraction", 0.5)), 0.0, 1.0)
+	var phase: float = posmod(t + float(hazard.get("offset", 0.0)), period) / period
+	return "fire" if phase >= 1.0 - fire_fraction else "vent"
+
+# Lee todos los peligros ciclicos de la pista a `t` y avisa los cambios de estado.
+func poll_hazards(hazard_list: Array, t: float) -> Dictionary:
+	var states := {}
+	for hazard in hazard_list:
+		var id: String = String(hazard.get("id", ""))
+		var state: String = cyclic_hazard_state(hazard, t)
+		states[id] = state
+		if _last_hazard_states.has(id) and String(_last_hazard_states[id]) != state:
+			emit_signal("hazard_state_changed", id, state)
+		_last_hazard_states[id] = state
+	return states
+
+# FD-326: reinicio total de una pista con aros (Backspace). Rearma cronómetro y aros;
+# conserva mejor tiempo y fantasma como `restart_run`.
+func reset_for_track() -> void:
+	running = false
+	finished = false
+	t_run = 0.0
+	last_time_sec = INF
+	_current_trace = []
+	_next_sample_time = 0.0
+	_last_hazard_states = {}
+	_begin()
 
 # Reinicio instantaneo sin recargar la escena: conserva mejor tiempo y fantasma,
 # pide reposicionar a Elias y rearma el cronometro en 0.
