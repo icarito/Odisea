@@ -20,6 +20,9 @@ const SHELL_THICKNESS := 0.28
 # El techo es caminable por su cara que mira al eje (la centrifuga empuja hacia el techo).
 const HATCH_ANGLES := [45.0, 135.0, 225.0, 315.0]
 const HATCH_SIZE := Vector2(2.5, 2.5)
+# Barandilla en los dos bordes axiales de la cara caminable del techo (con colision).
+const RAIL_HEIGHT := 0.8
+const RAIL_THICKNESS := 0.15
 
 static func is_hatch(index: int) -> bool:
 	for angle in HATCH_ANGLES:
@@ -53,6 +56,7 @@ func build() -> Array:
 			_add_hatch_ceiling(basis, radial, metal, beacon)
 		else:
 			_add_shell(basis, radial, CEILING_RADIUS - SHELL_THICKNESS * 0.5, metal, "ceiling")
+		_add_ceiling_rails(basis, radial, safety)
 		_add_wall(basis, radial, -HALF_DEPTH, metal)
 		# Tres tramos abiertos hacia el piloto en la parte baja de la cara frontal.
 		if not is_front_open(index):
@@ -101,6 +105,28 @@ func _add_hatch_ceiling(basis: Basis, radial: Vector3, material: Material, beaco
 		frame.set_meta("wheel_hatch", true)
 		frame.transform = Transform(basis, rim_pos + edge[0])
 		add_child(frame)
+
+# Barandillas sobre la cara del techo que mira al eje, en z = +-(HALF_DEPTH + grosor/2).
+func _add_ceiling_rails(basis: Basis, radial: Vector3, material: Material) -> void:
+	var top: float = CEILING_RADIUS - SHELL_THICKNESS
+	var edge: float = HALF_DEPTH + SHELL_THICKNESS * 0.5 - RAIL_THICKNESS * 0.5
+	var size := Vector3(_segment_width(top), RAIL_HEIGHT, RAIL_THICKNESS)
+	for sign_z in [-1.0, 1.0]:
+		var pose := Transform(basis, CENTER + radial * (top - RAIL_HEIGHT * 0.5) + Vector3.BACK * sign_z * edge)
+		var shape := BoxShape.new()
+		shape.extents = size * 0.5
+		var collision := CollisionShape.new()
+		collision.shape = shape
+		collision.transform = pose
+		add_child(collision)
+		var mesh := CubeMesh.new()
+		mesh.size = size
+		var rail := MeshInstance.new()
+		rail.mesh = mesh
+		rail.material_override = material
+		rail.set_meta("wheel_rail", true)
+		rail.transform = pose
+		add_child(rail)
 
 func _add_wall(basis: Basis, radial: Vector3, depth: float, material: Material) -> void:
 	var radius: float = (FLOOR_RADIUS + CEILING_RADIUS) * 0.5

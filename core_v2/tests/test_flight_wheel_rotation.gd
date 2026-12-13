@@ -332,10 +332,12 @@ func test_walk_on_the_ceiling_from_the_axis_side_feet_outward() -> void:
 	assert_float(Vector2(origin.x, origin.y).length()).is_equal_approx(top, 0.15)
 	# Pies hacia afuera (contra el techo): el "arriba" del cuerpo apunta al eje.
 	assert_float(pilot.global_transform.basis.y.dot(-radial)).is_greater(0.99)
-	# Camina un tramo corto (el borde axial del techo no tiene barandilla: ~3 m hasta caer de la estacion).
-	_fly(pilot, 15, {"move_vec": [0.0, -1.0]})
+	# Camina hacia el borde axial trasero (~3 m): la barandilla lo detiene, sigue en el techo.
+	var z_start: float = origin.z
+	_fly(pilot, 240, {"move_vec": [0.0, -1.0]})
 	origin = pilot.global_transform.origin
-	assert_float(origin.z).is_less(CZ + 0.5 - 0.3)
+	assert_float(z_start - origin.z).is_greater(2.0)
+	assert_float(origin.z).is_greater(CZ - Geom.HALF_DEPTH - Geom.SHELL_THICKNESS * 0.5)
 	assert_bool(physics._was_grounded).is_true()
 	assert_float(Vector2(origin.x, origin.y).length()).is_equal_approx(top, 0.15)
 
