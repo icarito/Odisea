@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 const PersistenceManagerScript = preload("res://core_v2/autoloads/PersistenceManager.gd")
 const MenuScript = preload("res://core_v2/ui/Menu.gd")
 const DOME_INTRO := "res://core_v2/levels/interiors/Dome_Intro.tscn"
+const TRACK_SELECT := "res://core_v2/ui/shipyard/TrackSelect.tscn"
 const RING_HUB := "res://core_v2/levels/RingHub_Level.tscn"
 const TEST_DIRECTORY_WITH_LAST := "user://test_menu_checkpoint_flow_last"
 const TEST_DIRECTORY_WITHOUT_LAST := "user://test_menu_checkpoint_flow_empty"
@@ -57,7 +58,11 @@ func after_test() -> void:
 	_cleanup_test_directories()
 
 func test_first_game_scene_loads_and_instances() -> void:
-	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(DOME_INTRO)
+	# FD-326 F2: Nueva partida arranca en la selección de pistas del Astillero.
+	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(TRACK_SELECT)
+	var select_scene := load(TRACK_SELECT) as PackedScene
+	assert_object(select_scene).is_not_null()
+	# La campaña (Domo) sigue cargando e instanciando como entrada de Experimentos.
 	var intro_scene := load(DOME_INTRO) as PackedScene
 	assert_object(intro_scene).is_not_null()
 	var intro: Node = auto_free(intro_scene.instance())
