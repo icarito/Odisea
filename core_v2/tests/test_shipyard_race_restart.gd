@@ -7,10 +7,17 @@ extends GdUnitTestSuite
 #  - al entrar se activa el esquema táctil race_touch y se restaura al salir.
 
 const ScenePath := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
+
+# Escena con récords aislados: correr carreras no debe leer/escribir el user:// real del
+# jugador (contaminaba otros tests y el device).
+func _isolated_scene():
+	var scene = load(ScenePath).instance()
+	scene.records_path = "user://test_shipyard_%d.json" % OS.get_ticks_usec()
+	return scene
 const FIXED_DT := 1.0 / 60.0
 
 func _fresh_scene() -> Node:
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	add_child(scene)
 	scene.set_physics_process(false)
 	return scene
@@ -80,7 +87,7 @@ func test_race_touch_scheme_active_on_enter_restored_on_exit() -> void:
 	ui.set_spin_controls_active(false)
 	assert_bool(ui.is_spin_controls_active()).is_false()
 	assert_bool(ui.is_race_touch_layout()).is_false()
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	add_child(scene)
 	scene.set_physics_process(false)
 	assert_bool(ui.is_spin_controls_active()).is_true()
@@ -104,7 +111,7 @@ func test_enter_and_exit_leave_mobile_ui_unchanged() -> void:
 		var was_race_touch: bool = combo[1]
 		ui.set_race_touch_layout("race_touch" if was_race_touch else "default")
 		ui.set_spin_controls_active(was_active)
-		var scene = load(ScenePath).instance()
+		var scene = _isolated_scene()
 		add_child(scene)
 		scene.set_physics_process(false)
 		remove_child(scene)
@@ -126,7 +133,7 @@ func test_restores_race_touch_when_previous_scene_used_it() -> void:
 		return
 	# Si la escena previa ya usaba race_touch activo, se repone igual.
 	ui.set_spin_controls_active(true, "race_touch")
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	add_child(scene)
 	scene.set_physics_process(false)
 	remove_child(scene)

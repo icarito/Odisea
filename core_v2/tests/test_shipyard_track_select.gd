@@ -10,7 +10,11 @@ const TrackScript = preload("res://core_v2/levels/shipyard/ShipyardTrack.gd")
 
 func _fresh(tag: String) -> Array:
 	var records_path := "user://test_track_select_%s_%d.json" % [tag, OS.get_ticks_usec()]
-	return [load(ScenePath).instance(), records_path]
+	# Aísla los récords ANTES de add_child: sin esto el selector lee el user:// real del
+	# jugador y "sin récords" ve trajes ya desbloqueados (falla en device/CI con datos).
+	var scene = load(ScenePath).instance()
+	scene.records_path = records_path
+	return [scene, records_path]
 
 func _cleanup(path: String) -> void:
 	var dir := Directory.new()

@@ -6,10 +6,17 @@ extends GdUnitTestSuite
 # terminar, y el estado del peligro (ámbar/rojo) refleja el ciclo real.
 
 const ScenePath := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
+
+# Escena con récords aislados: correr carreras no debe leer/escribir el user:// real del
+# jugador (contaminaba otros tests y el device).
+func _isolated_scene():
+	var scene = load(ScenePath).instance()
+	scene.records_path = "user://test_shipyard_%d.json" % OS.get_ticks_usec()
+	return scene
 const FIXED_DT := 1.0 / 60.0
 
 func _fresh_scene() -> Node:
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	# F2: apagar la persistencia para no leer/escribir récords reales del `user://`.
 	scene.persist_records = false
 	add_child(scene)

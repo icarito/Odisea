@@ -5,6 +5,13 @@ extends GdUnitTestSuite
 # coinciden con `core_v2/tests/shipyard_track_01.hash`.
 
 const ScenePath := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
+
+# Escena con récords aislados: correr carreras no debe leer/escribir el user:// real del
+# jugador (contaminaba otros tests y el device).
+func _isolated_scene():
+	var scene = load(ScenePath).instance()
+	scene.records_path = "user://test_shipyard_%d.json" % OS.get_ticks_usec()
+	return scene
 const HASH_PATH := "res://core_v2/tests/shipyard_track_01.hash"
 
 func before() -> void:
@@ -13,7 +20,7 @@ func before() -> void:
 		anna.set_replay_mode(true)
 
 func _run_fresh() -> Dictionary:
-	var scene = load(ScenePath).instance()
+	var scene = _isolated_scene()
 	add_child(scene)
 	scene.set_physics_process(false)
 	var state: Dictionary = scene.run_determinism_scenario(240)
