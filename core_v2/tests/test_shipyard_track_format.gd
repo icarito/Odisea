@@ -7,6 +7,8 @@ extends GdUnitTestSuite
 const TrackScript = preload("res://core_v2/levels/shipyard/ShipyardTrack.gd")
 const RaceScript = preload("res://core_v2/levels/ark_run/ArkRunRaceController.gd")
 const TRACK_PATH := "res://core_v2/levels/shipyard/tracks/track_01_andamio.json"
+const TRACK_PATH_SHA := "res://core_v2/levels/shipyard/tracks/track_01_andamio.json"
+const HASH_PATH_F3 := "res://core_v2/tests/shipyard_track_file_sha256.hash"
 
 func _load() -> Dictionary:
 	return TrackScript.load_file(TRACK_PATH)
@@ -73,6 +75,24 @@ func test_route_that_skips_a_ring_is_rejected() -> void:
 	var result: Dictionary = TrackScript.from_dictionary(data)
 	assert_bool(result["ok"]).is_false()
 	assert_array(result["errors"]).contains(["ruta 'main' no arranca junto al aro 1"])
+
+# FD-326 F3 — contrato "la pista no cambia": el JSON de la pista 1 debe ser byte a byte el
+# que fija el hash versionado. El arte (F3) viste encima del greybox pero no puede tocar el
+# track (aros, rutas, spawn). Si alguien regenera el JSON sin querer, este test lo frena.
+func test_track_file_matches_versioned_sha256() -> void:
+	var file := File.new()
+	assert_int(file.open(TRACK_PATH_SHA, File.READ)).is_equal(OK)
+	var bytes: PoolByteArray = file.get_buffer(file.get_len())
+	file.close()
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(bytes)
+	var digest: String = PoolByteArray(ctx.finish()).hex_encode()
+	var golden_file := File.new()
+	assert_int(golden_file.open(HASH_PATH_F3, File.READ)).is_equal(OK)
+	var golden: String = golden_file.get_as_text().strip_edges()
+	golden_file.close()
+	assert_str(digest).is_equal(golden)
 
 static func _polyline_length(points: Array) -> float:
 	var total := 0.0
