@@ -22,6 +22,7 @@ extends Spatial
 # Legibilidad: el kit enmarca por DEBAJO/LATERAL; nada entra en el cilindro libre de 3 m
 # de cada aro. Sin luces dinámicas: sol direccional de la escena + emisión horneada.
 
+const GreyboxScript = preload("res://core_v2/levels/shipyard/ShipyardGreybox.gd")
 const ART_DIR := "res://core_v2/levels/shipyard/art/"
 const HULL_SIDE := 58.0        # igual que el StaticBody del greybox (HullKnee_L/R)
 const HULL_DROP := 18.0        # misma profundidad que el colisionador del greybox
@@ -33,6 +34,7 @@ var _mesh_cache: Dictionary = {}
 var _materials: Dictionary = {}
 var _acc: Dictionary = {}      # material_path -> {mat, st}  (acumulador del estático)
 var _sky: MeshInstance = null
+var _lamp_cones: Array = []  # [{origin, dir}] para los conos de luz volumétricos falsos
 
 func build(track: Dictionary) -> void:
 	_load_materials()
@@ -49,6 +51,7 @@ func build(track: Dictionary) -> void:
 	_hide_legacy_visuals()
 	_hide_legacy_bolt_visuals()
 	_build_sparks(track)
+	_build_light_cones()
 
 # Sol direccional de la escena (ya existente, NO se agrega una luz nueva): se lo orienta
 # para que raye el casco desde arriba/frente en lugar de quedar casi rasante al piso de
@@ -58,11 +61,29 @@ func _configure_sun() -> void:
 	if sun == null:
 		return
 	# La luz viaja de arriba/frente hacia abajo/atrás (el -Z del nodo es la dirección).
-	var dir := Vector3(-0.45, -1.0, -0.55).normalized()
+	var dir := Vector3(0.25, -1.0, 0.35).normalized()
 	var basis := Transform.IDENTITY.looking_at(dir, Vector3.UP).basis
 	sun.transform = Transform(basis, sun.transform.origin)
-	sun.light_energy = 1.35
-	sun.light_color = Color(0.92, 0.96, 1.0)
+	sun.light_energy = 1.7
+	sun.light_color = Color(1.0, 0.96, 0.90)
+	# Contraste luz-sombra SOLO fuera del tier LOW. GLES3VendorGate apaga las sombras al
+	# entrar el nodo, pero el Sun ya entró antes que este `build()`; reactivarlas en LOW
+	# (Anbernic/Mali G31) provocó faults y caídas de fps. El gate manda: si es LOW, no sombra.
+	var gate: Node = get_node_or_null("/root/GLES3VendorGate")
+	var low_tier: bool = gate != null and gate.has_method("is_low_tier") and bool(gate.is_low_tier())
+	sun.shadow_enabled = not low_tier
+	# El arte es el único dueño del ambient de la pista (ShipyardRace ya no lo pisa).
+	_apply_ambient(0.95, low_tier)
+
+# Ambient de la pista (única fuente de relleno). Se usa SOLO ambient, no una 2ª luz
+# direccional: una segunda luz agrega un pase de iluminación a toda la geometría y duplicaba
+# los vértices visibles (rompía el presupuesto ≤200k). El ambient levanta la cara en sombra
+# del casco sin ese costo; el sol (1 pase, con sombra fuera de LOW) da el contraste.
+func _apply_ambient(energy: float, _low_tier: bool) -> void:
+	var env := get_parent().get_node_or_null("WorldEnvironment")
+	if env != null and env.environment != null:
+		env.environment.ambient_light_energy = energy
+		env.environment.ambient_light_color = Color(0.5, 0.58, 0.72)
 
 # --- Materiales / mallas -------------------------------------------------------------
 
@@ -71,12 +92,11 @@ func _mesh(piece: String) -> Mesh:
 		_mesh_cache[piece] = load(ART_DIR + piece + ".mesh")
 	return _mesh_cache[piece]
 
-func _mat(name: String) -> SpatialMaterial:
+func _mat(name: String) -> Material:
 	var path: String = ART_DIR + "M_" + name + ".material"
 	if not ResourceLoader.exists(path):
 		return null
-	var res: Resource = load(path)
-	return res as SpatialMaterial
+	return load(path) as Material
 
 func _load_materials() -> void:
 	for n in ["beam", "frame", "safety", "trim", "deck", "chrome", "lamp", "beacon",
@@ -92,7 +112,7 @@ func _place(piece: String, xf: Transform) -> void:
 	if mesh == null:
 		return
 	for s in range(mesh.get_surface_count()):
-		var mat: SpatialMaterial = mesh.surface_get_material(s) as SpatialMaterial
+		var mat: Material = mesh.surface_get_material(s)
 		if mat == null:
 			continue
 		var key: String = mat.resource_path
@@ -144,14 +164,17 @@ func _build_hull(track: Dictionary) -> void:
 	var z := z_start + seg_len * 0.5
 	while i < count:
 		# Hueco de chapa en un tramo cada 4 (lectura de casco a medio construir).
-		if i % 4 != 3:
+		if i % 3 != 2:
 			for side in [-1.0, 1.0]:
 				_place("hull_knee", Transform(Basis.IDENTITY, Vector3(side * HULL_SIDE, -HULL_DROP, z)))
 		i += 1
 		z += seg_len
-	# Sin cuadernas sueltas: el casco ya se lee por las cunas; las costillas finas cruzando
-	# el vacío se veían como cables y sumaban vértices sin aportar. Las torres del kit
-	# (scaffold_tower) dan la estructura vertical.
+	# Telón: el casco del Arca a medio construir como silueta grande y legible desde la pista.
+	# Se ubica AL COSTADO y por debajo de la ruta (no obstruye el paso) y en escala ~1:1 con
+	# la nave, para dar fondo y escala al Astillero. Su lado abierto mira a la pista.
+	var center_z: float = (z_start + z_end) * 0.5
+	var backdrop_at := Vector3(-HULL_SIDE * 2.2, -HULL_DROP + 6.0, center_z)
+	_place("hull_backdrop", Transform(Basis(Vector3.UP, PI * 0.5), backdrop_at))
 
 # --- Pasarelas, torres, grúas, brazos, focos -------------------------------------------
 
@@ -173,14 +196,23 @@ func _build_route_dressing(track: Dictionary) -> void:
 		if i % 2 == 0:
 			var tower_at: Vector3 = c - side * (radius + 2.0) - Vector3.UP * 9.0
 			_place("scaffold_tower", Transform(Basis.IDENTITY, tower_at))
+		var crane_at: Vector3 = c - side * (radius + 16.0) - Vector3.UP * 9.0
 		if i in [2, 6, 8]:
-			var crane_at: Vector3 = c - side * (radius + 16.0) - Vector3.UP * 9.0
 			_place("gantry_crane", Transform(deck_basis, crane_at))
 		if i % 2 == 1:
 			var arm_at: Vector3 = deck_at + Vector3.UP * 0.3 + side * 0.6
 			_place("robot_arm", Transform(deck_basis, arm_at))
 		var lamp_at: Vector3 = deck_at - side * 1.2
 		_place("work_lamp", Transform(Basis(-side, Vector3.UP, fwd), lamp_at))
+		# Foco de obra: la cabeza está a ~3 m; el haz alumbra la PASARELA (el área de trabajo),
+		# apuntando hacia abajo y un poco hacia el aro. Nunca apunta a través del aro: el cono
+		# queda del lado de la pasarela y jamás cruza el volumen de paso de un aro.
+		var lamp_head: Vector3 = lamp_at + Vector3.UP * 3.0
+		_lamp_cones.append({"origin": lamp_head, "dir": (deck_at - lamp_head + side * 0.4).normalized(), "len": 5.0})
+		if i in [2, 6, 8]:
+			# Foco del pórtico colgando: alumbra la la pasarela/lado del andamio, hacia abajo.
+			var crane_lamp: Vector3 = crane_at + Vector3(0.0, 10.4, 0.0)
+			_lamp_cones.append({"origin": crane_lamp, "dir": (deck_at - crane_lamp).normalized(), "len": 7.0})
 
 # --- MultiMesh: vigas repetidas -------------------------------------------------------
 
@@ -395,3 +427,43 @@ func bolt_visuals_hidden() -> int:
 			if child is MeshInstance and not (child as MeshInstance).visible:
 				n += 1
 	return n
+
+
+# --- Conos de luz volumétricos falsos ------------------------------------------------
+
+# Un cono aditivo (shipyard_lightcone.shader) en cada foco: finge el haz en el aire. Solo
+# presentación; ~1 draw por cono, pocos focos.
+func _build_light_cones() -> void:
+	if _lamp_cones.empty():
+		return
+	var holder := Spatial.new()
+	holder.name = "ArtLightCones"
+	add_child(holder)
+	var shader: Shader = load("res://core_v2/levels/shipyard/shaders/shipyard_lightcone.shader")
+	if shader == null:
+		return
+	for cone in _lamp_cones:
+		var origin: Vector3 = cone["origin"]
+		var dir: Vector3 = cone["dir"]
+		var length: float = float(cone.get("len", 5.0))
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.08        # ápice en +Y (en el foco)
+		mesh.bottom_radius = 1.15     # base (se abre hacia el área iluminada)
+		mesh.height = length
+		mesh.radial_segments = 10
+		mesh.rings = 1
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.set_shader_param("cone_height", length)
+		mesh.material = mat
+		var mi := MeshInstance.new()
+		mi.mesh = mesh
+		# CylinderMesh: +Y = ápice (top_radius). Queremos el ápice EN el foco y la base hacia
+		# donde alumbra (dir). Entonces +Y local debe apuntar hacia atrás del haz (-dir):
+		# align_y(-dir). El centro va medio alto delante del foco, a lo largo de dir.
+		var basis := GreyboxScript.align_y(-dir)
+		var center := origin + dir * (length * 0.5)
+		mi.transform = Transform(basis, center)
+		mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = mat
+		holder.add_child(mi)
