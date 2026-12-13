@@ -100,10 +100,11 @@ func _input(event: InputEvent) -> void:
 				_touch_index = event.index
 				_press_position = event.position
 				drag_vector = Vector2.ZERO
-				_press()
 				if touch_once:
-					_release()
 					_touch_index = -1
+					_pulse_once()
+				else:
+					_press()
 				get_tree().set_input_as_handled()
 		elif event.index == _touch_index:
 			_release()
@@ -133,6 +134,20 @@ func _release() -> void:
 	pressed = false
 	drag_vector = Vector2.ZERO
 	_set_action_pressed(false)
+
+# Tap de comando: el pulso lo sostiene MobileUIManager hasta el próximo tick de física (el
+# action_press directo seguido de release en el mismo frame se anularía). El estado visual baja ya.
+func _pulse_once() -> void:
+	pressed = false
+	drag_vector = Vector2.ZERO
+	if action_name == "":
+		return
+	var mobile = get_node_or_null("/root/MobileUIManager")
+	if mobile != null and mobile.has_method("pulse_touch_action"):
+		mobile.pulse_touch_action(action_name)
+		return
+	# Sin el autoload (tests aislados): se mantiene el press; el caller libera al leer.
+	Input.action_press(action_name)
 
 func _set_action_pressed(is_pressed: bool) -> void:
 	if action_name == "":

@@ -284,6 +284,12 @@ MobileUIManager.update_spin_touch_state({dv_ratio, rope_attached, anchor_in_rang
 - `RESTART` abajo-centro: pide `restart_last_ring` (touch-once).
 - `AUTONAV` arriba-derecha (franja HUD).
 - El bloque J/Crouch/HUD/Fuego de siempre se oculta en carrera (`ActionButtons.visible = false`).
+- **Pulso de tap (P1)**: en Godot 3 un `Input.action_press` + `action_release` en el mismo frame
+  deja la acción en `false` (`is_action_pressed` nunca ve el flanco). Por eso el tap de salto y el
+  botón `touch_once` (RESTART) enrutan por `MobileUIManager.pulse_touch_action(action)`, que deja
+  la acción apretada y la suelta tras `PULSE_PHYSICS_TICKS = 2` ticks de física (`_physics_process`).
+  Así el provider y `PlayerControllerV2` la leen como flanco en su `_physics_process`, sin depender
+  del orden idle/física ni del orden de autoloads.
 - Geometría (1280×720): CUERDA (1176,516) 84², PROPULSO (1176,616) 84², SALTO (1078,616) 84²,
   RESTART (608,660) 64×40, AUTONAV (1164,150) 96×40. En 800×480: 0.8× (67–68 px).
 

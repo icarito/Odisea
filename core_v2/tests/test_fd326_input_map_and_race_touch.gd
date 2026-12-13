@@ -194,24 +194,6 @@ func test_pointer_release_sweep_clears_stuck_actions() -> void:
 
 # --- Botón touch-once -------------------------------------------------------------------
 
-func test_touch_once_button_presses_and_releases_immediately() -> void:
-	var btn = auto_free(TouchActionButtonScript.new())
-	btn.action_name = "restart_total"
-	btn.touch_once = true
-	btn.visible = true
-	add_child(btn)
-	btn.rect_position = Vector2(100.0, 100.0)
-	btn.rect_size = Vector2(64.0, 64.0)
-	yield(get_tree(), "idle_frame")
-	var touch := InputEventScreenTouch.new()
-	touch.index = 0
-	touch.position = Vector2(132.0, 132.0)
-	touch.pressed = true
-	btn._input(touch)
-	assert_bool(btn.pressed).is_false()
-	assert_int(btn._touch_index).is_equal(-1)
-	assert_bool(Input.is_action_pressed("restart_total")).is_false() # pulso, no estado
-
 # --- Layout race_touch ------------------------------------------------------------------
 
 var _host: Control = null
@@ -264,6 +246,80 @@ func test_slice_layout_hides_race_only_buttons() -> void:
 	assert_bool(_controls.is_race_touch_layout()).is_false()
 	assert_bool(_controls.get_jump_button().is_visible_in_tree()).is_false()
 	assert_bool(_controls.get_restart_button().is_visible_in_tree()).is_false()
+	_free_rig()
+
+# Regresión P1: un tap no puede anularse en el mismo frame (Godot 3). MobileUIManager sostiene el
+# pulso hasta el próximo tick de física; el test pulsa y comprueba que el proveedor lo lee, y que
+# la acción se suelta sola después. Usa el autoload real (salta si no está).
+func test_touch_pulse_is_read_by_provider_across_physics_ticks() -> void:
+	var mgr: Node = get_node_or_null("/root/MobileUIManager")
+	if mgr == null:
+		return
+	var provider = auto_free(InputProviderScript.new())
+	provider.get_input()
+	mgr.pulse_touch_action("restart_total")
+	# El pulso NO se anula en el mismo frame (el bug P1).
+	assert_bool(Input.is_action_pressed("restart_total")).is_true()
+	var got := false
+	var released := false
+	# Loop real: el provider lee cada physics frame; el manager suelta a los 2 ticks.
+	for _i in range(10):
+		yield(get_tree(), "physics_frame")
+		provider.get_input()
+		if String(provider.take_restart_intent()) == "total":
+			got = true
+		if not Input.is_action_pressed("restart_total"):
+			released = true
+			break
+	assert_bool(got).is_true()
+	assert_bool(released).is_true()
+
+func test_touch_once_button_uses_the_pulse_queue() -> void:
+	var mgr: Node = get_node_or_null("/root/MobileUIManager")
+	if mgr == null:
+		return
+	var btn = auto_free(TouchActionButtonScript.new())
+	btn.action_name = "restart_total"
+	btn.touch_once = true
+	btn.visible = true
+	add_child(btn)
+	btn.rect_position = Vector2(100.0, 100.0)
+	btn.rect_size = Vector2(64.0, 64.0)
+	yield(get_tree(), "idle_frame")
+	var touch := InputEventScreenTouch.new()
+	touch.index = 0
+	touch.position = Vector2(132.0, 132.0)
+	touch.pressed = true
+	btn._input(touch)
+	assert_bool(btn.pressed).is_false()
+	assert_int(btn._touch_index).is_equal(-1)
+	assert_bool(Input.is_action_pressed("restart_total")).is_true() # pulso vivo
+	var released := false
+	for _i in range(8):
+		yield(get_tree(), "physics_frame")
+		if not Input.is_action_pressed("restart_total"):
+			released = true
+			break
+	assert_bool(released).is_true()
+
+# El gesto de tap llama a _tap_jump(); acá se verifica que ese pulso llega a la acción `jump` y se
+# suelta solo. (El hit-test del _input tiene su propio test.)
+func test_tap_jump_uses_the_pulse_queue() -> void:
+	yield(_new_rig(), "completed")
+	var mgr: Node = get_node_or_null("/root/MobileUIManager")
+	if mgr == null:
+		_free_rig()
+		return
+	_controls.set_spin_controls_active(true, "race_touch")
+	_controls._tap_jump()
+	assert_bool(Input.is_action_pressed("jump")).is_true() # pulso vivo, no anulado en el frame
+	var released := false
+	for _i in range(8):
+		yield(get_tree(), "physics_frame")
+		if not Input.is_action_pressed("jump"):
+			released = true
+			break
+	assert_bool(released).is_true()
 	_free_rig()
 
 func test_tap_in_play_area_synthesizes_jump_pulse() -> void:

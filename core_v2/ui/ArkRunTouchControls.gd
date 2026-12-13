@@ -250,17 +250,15 @@ func _input(event: InputEvent) -> void:
 		# Se movió: es cámara, no tap. Se suelta el toque y el arrastre sigue de largo.
 		_tap_index = -1
 
+# Tap = salto. Un press+release en el mismo frame se anula en Godot 3; el pulso lo sostiene
+# MobileUIManager.pulse_touch_action() hasta el próximo tick de física, donde el provider y el
+# PlayerController lo leen como flanco de `jump`.
 func _tap_jump() -> void:
 	if not InputMap.has_action(ACTION_JUMP):
 		return
 	var mobile = get_node_or_null("/root/MobileUIManager")
-	if mobile != null and mobile.has_method("note_touch_action"):
-		mobile.note_touch_action(ACTION_JUMP, true)
-	Input.action_press(ACTION_JUMP)
-	# Pulso de un frame (gesto, no estado): el salto es un flanco para el gameplay.
-	Input.action_release(ACTION_JUMP)
-	if mobile != null and mobile.has_method("note_touch_action"):
-		mobile.note_touch_action(ACTION_JUMP, false)
+	if mobile != null and mobile.has_method("pulse_touch_action"):
+		mobile.pulse_touch_action(ACTION_JUMP)
 
 # Si la capa MobileUI (o un ancestro) está oculta (pausa, cinemática, replay), el tap no aplica:
 # el control no debe quedarse toques que no son de su capa.

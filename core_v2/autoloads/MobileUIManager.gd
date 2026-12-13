@@ -54,6 +54,10 @@ var _spin_controls_active := false
 # + SALTO, y un tap sobre el área de juego salta. Toca SOLO la capa táctil: no altera acciones.
 var _race_touch_layout := false
 var _touch_held_prev := false
+# F1: pulsos de tap (salto/comandos). action_name -> ticks de física restantes apretada. Ver
+# pulse_touch_action(): un press+release en el mismo frame se anularía en Godot 3.
+const PULSE_PHYSICS_TICKS := 2
+var _touch_pulses := {}
 var _tracked_controller_manager: Node = null
 var _clear_tap_index := -1
 var _clear_tap_start := Vector2.ZERO
@@ -533,6 +537,30 @@ func _get_spin_controls() -> Node:
 	if not is_instance_valid(_mobile_ui):
 		return null
 	return _mobile_ui.get_node_or_null("Container/ArkRunTouchControls")
+
+# Tap = un pulso de una acción. En Godot 3 un action_press + action_release en el MISMO frame deja
+# la acción en false; y el gameplay lee la acción en SU _physics_process, cuyo orden frente a este
+# autoload no es confiable. Por eso el pulso queda apretado y se suelta tras PULSE_PHYSICS_TICKS
+# ticks de física (2): al menos un tick completo de gameplay (player/provider) lo lee como flanco.
+# Determinista: no depende del orden de coroutine/idle/physics ni del orden de autoloads.
+func pulse_touch_action(action_name: String) -> void:
+	if action_name == "" or not InputMap.has_action(action_name):
+		return
+	Input.action_press(action_name)
+	_touch_pulses[action_name] = PULSE_PHYSICS_TICKS
+	note_touch_action(action_name, true)
+
+func _physics_process(_delta: float) -> void:
+	if _touch_pulses.empty():
+		return
+	for action in _touch_pulses.keys():
+		var left: int = int(_touch_pulses[action]) - 1
+		if left <= 0:
+			Input.action_release(action)
+			note_touch_action(action, false)
+			_touch_pulses.erase(action)
+		else:
+			_touch_pulses[action] = left
 
 func _process(delta: float) -> void:
 	_step_mobile_ui_fade(delta)
