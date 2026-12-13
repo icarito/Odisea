@@ -138,10 +138,11 @@ func next_ring():
 func next_ring_index() -> int:
 	return int(clamp(last_ring_index + 1, 0, max(0, rings.size() - 1)))
 
-# Avance con aros: recorre en orden y cierra la carrera al pasar el ultimo.
-# Los aros cruzados fuera de orden no cuentan (el atajo no saltea obligatorios).
-func observe_rings(pos: Vector3, basis: Basis = Basis.IDENTITY) -> Dictionary:
-	advance(0.0, pos, basis)
+# Avance con aros: acumula `dt` de simulacion, recorre en orden y cierra la carrera al
+# pasar el ultimo. Los aros cruzados fuera de orden no cuentan (el atajo no saltea
+# obligatorios). La escena llama esto una vez por tick con el dt fijo de fisica.
+func observe_rings(pos: Vector3, basis: Basis = Basis.IDENTITY, dt: float = 0.0) -> Dictionary:
+	advance(dt, pos, basis)
 	if not running:
 		return {"running": false, "t_run": t_run, "finished": finished}
 	while last_ring_index + 1 < rings.size():

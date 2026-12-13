@@ -45,6 +45,8 @@ func test_scenario_passes_all_rings_and_respawns() -> void:
 	var state: Dictionary = _run_fresh()
 	assert_int(int(state["rings_passed"])).is_equal(9)
 	assert_bool(bool(state["finished"])).is_true()
+	# El cronometro avanza con dt de simulacion: un tiempo 0 seria el bug de timer congelado.
+	assert_float(float(state["time_sec"])).is_greater(0.0)
 	assert_int(int(state["respawn_ring"])).is_equal(2)
 	assert_float(float(state["respawn_speed"])).is_equal_approx(0.0, 0.0001)
 	assert_int(int(state["hazard_transitions"])).is_greater(0)

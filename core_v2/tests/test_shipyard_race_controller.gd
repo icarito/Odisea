@@ -30,12 +30,19 @@ func test_rings_must_be_passed_in_order() -> void:
 
 func test_passing_last_ring_finishes_the_race() -> void:
 	var race = _race_with_three_rings()
-	race.observe_rings(Vector3(0, 0, 0))
-	race.observe_rings(Vector3(0, 0, -40))
-	race.observe_rings(Vector3(0, 0, -80))
+	# Cada tick acumula dt de simulacion (paso fijo de fisica), no el reloj de pared.
+	race.observe_rings(Vector3(0, 0, 0), Basis.IDENTITY, 0.5)
+	race.observe_rings(Vector3(0, 0, -40), Basis.IDENTITY, 0.5)
+	race.observe_rings(Vector3(0, 0, -80), Basis.IDENTITY, 0.5)
 	assert_bool(race.finished).is_true()
-	assert_float(race.last_time_sec).is_greater_equal(0.0)
+	assert_float(race.last_time_sec).is_greater(0.0)
 	assert_bool(race.has_ghost_trace()).is_true()
+
+func test_timer_advances_between_rings() -> void:
+	var race = _race_with_three_rings()
+	race.observe_rings(Vector3(0, 0, 0), Basis.IDENTITY, 0.25)
+	race.observe_rings(Vector3(0, 0, -40), Basis.IDENTITY, 0.25)
+	assert_float(race.t_run).is_equal_approx(0.5, 1e-5)
 
 func test_respawn_returns_to_last_ring_ahead_of_it() -> void:
 	var race = _race_with_three_rings()
@@ -73,3 +80,6 @@ func test_reset_for_track_keeps_best_and_ghost() -> void:
 	assert_int(race.last_ring_index).is_equal(-1)
 	assert_bool(race.running).is_true()
 	assert_float(race.best_time_sec).is_equal(12.5)
+	# Tras el reset el cronometro vuelve a cero y vuelve a avanzar con dt.
+	race.observe_rings(Vector3(0, 0, 0), Basis.IDENTITY, 0.1)
+	assert_float(race.t_run).is_equal_approx(0.1, 1e-5)

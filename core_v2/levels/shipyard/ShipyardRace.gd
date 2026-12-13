@@ -217,7 +217,7 @@ func tick(dt: float) -> void:
 	# 2) Aros: avance en orden; pasar el último cierra la carrera.
 	var pos: Vector3 = pilot.global_transform.origin
 	if not race.finished:
-		race.observe_rings(pos, pilot.global_transform.basis)
+		race.observe_rings(pos, pilot.global_transform.basis, dt)
 		ring_index = int(race.last_ring_index)
 	# 3) Peligros cíclicos (función de t_sim) y respawn al tocar plasma o salir de la pista.
 	_hazard_states = race.poll_hazards(track["hazards"], t_sim)
