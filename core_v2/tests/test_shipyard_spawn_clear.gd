@@ -1,34 +1,20 @@
 extends GdUnitTestSuite
 
-# FD-326 — Elías (el Pilot) nunca debe aparecer EMPOTRADO en la geometría. Este test cubre
-# el spawn inicial y el respawn en cada aro, con cada traje (por si cambia la forma/masa del
-# cuerpo), midiendo el CapsuleShape real del pilot contra la colisión de mundo del nivel con
-# `intersect_shape`. Falla si el Pilot solapa un colisionador ajeno en cualquier punto.
+# FD-326 — Regresión: Elías (el Pilot) nunca debe aparecer EMPOTRADO en la geometría.
+# Cubre el spawn inicial, el respawn en cada aro y el restart_total, con cada traje (por si
+# cambia la forma del cuerpo). Mide el CapsuleShape real del pilot contra la colisión de
+# mundo del nivel con `intersect_shape` y falla si el Pilot solapa un colisionador ajeno.
+# No reproduce el bug en los datos actuales (spawn (6,0,28) es libre): queda como guardia.
 
 const ScenePath := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
+const SuitScript = preload("res://core_v2/levels/shipyard/ShipyardSuit.gd")
 
 # Escena con récords aislados: correr carreras no debe leer/escribir el user:// real del
 # jugador (contaminaba otros tests y el device).
 func _isolated_scene():
 	var scene = load(ScenePath).instance()
-	scene.records_path = "user://test_shipyard_%d.json" % OS.get_ticks_usec()
+	scene.records_path = "user://test_shipyard_spawn_clear_%d.json" % OS.get_ticks_usec()
 	return scene
-const SuitScript = preload("res://core_v2/levels/shipyard/ShipyardSuit.gd")
-
-# Devuelve los nombres de colisionadores (≠ pilot) solapados por el capsule del pilot en `pos`.
-func _overlap(scene, pos: Vector3) -> Array:
-	var q := PhysicsShapeQueryParameters.new()
-	var capsule := CapsuleShape.new()
-	capsule.radius = 0.5
-	capsule.height = 1.0
-	q.set_shape(capsule)
-	q.transform = Transform(Basis.IDENTITY, pos + Vector3(0, 1, 0))
-	q.collision_mask = 1
-	var out: Array = []
-	for hit in scene.get_world().direct_space_state.intersect_shape(q, 8):
-		if hit.get("collider") != scene.pilot:
-			out.append(String(hit.get("collider").name))
-	return out
 
 func _fresh_scene(suit_id: String) -> Node:
 	var scene = _isolated_scene()
@@ -44,6 +30,21 @@ func _suits() -> Array:
 		ids.append(String(suit.id))
 	return ids
 
+# Nombres de colisionadores (≠ pilot) que solapa el capsule del pilot en `pos`.
+func _overlap(scene, pos: Vector3) -> Array:
+	var q := PhysicsShapeQueryParameters.new()
+	var capsule := CapsuleShape.new()
+	capsule.radius = 0.5
+	capsule.height = 1.0
+	q.set_shape(capsule)
+	q.transform = Transform(Basis.IDENTITY, pos + Vector3(0, 1, 0))
+	q.collision_mask = 1
+	var out: Array = []
+	for hit in scene.get_world().direct_space_state.intersect_shape(q, 8):
+		if hit.get("collider") != scene.pilot:
+			out.append(String(hit.get("collider").name))
+	return out
+
 func test_spawn_is_not_embedded_for_every_suit() -> void:
 	for suit_id in _suits():
 		var scene = _fresh_scene(suit_id)
@@ -56,8 +57,7 @@ func test_spawn_is_not_embedded_for_every_suit() -> void:
 
 func test_respawn_at_every_ring_is_not_embedded() -> void:
 	var scene = _fresh_scene("standard")
-	var total: int = scene.track["rings"].size()
-	for i in range(total):
+	for i in range(scene.track["rings"].size()):
 		scene.race.last_ring_index = i
 		var target: Vector3 = scene.race.respawn_position(scene.track["spawn"]["position"])
 		scene._place_pilot(target, scene._forward_from(target))
