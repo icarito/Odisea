@@ -92,12 +92,13 @@ func advance_spin_frame(dt: float, frame) -> float:
 func _open_trace() -> void:
 	if OS.get_environment("ODISEA_WHEEL_TRACE") == "0" or get_tree().current_scene != self:
 		return
-	var dir := Directory.new()
-	if dir.file_exists("/tmp/odisea_wheel_trace.log"):
-		dir.rename("/tmp/odisea_wheel_trace.log", "/tmp/odisea_wheel_trace.prev.log")  # no pisar la sesion anterior
+	# Un archivo por lanzamiento (pid + epoch) para no pisar sesiones anteriores.
+	var path := "/tmp/odisea_wheel_trace_%d_%d.log" % [OS.get_process_id(), OS.get_unix_time()]
 	_trace = File.new()
-	if _trace.open("/tmp/odisea_wheel_trace.log", File.WRITE) != OK:
+	if _trace.open(path, File.WRITE) != OK:
 		_trace = null
+	else:
+		print("[FlightWheel] trace=", path)
 
 func trace_tick(controller, info: Dictionary) -> void:
 	if _trace == null:
@@ -109,9 +110,9 @@ func trace_tick(controller, info: Dictionary) -> void:
 	var v_in: Vector3 = v + Vector3(0.0, 0.0, w).cross(p)
 	var slides: Array = controller.get_spin_physics().contact_names(controller, info["branch"] == "grounded") \
 		if controller.has_method("get_spin_physics") else []
-	var line := "t=%d w=%.4f branch=%s probe=%s was_gr=%s floor=%s support=%s g=%.2f r=%.2f p=(%.2f,%.2f,%.2f) v_rot=%.2f v_in=%.2f slides=%s rope=%s len=%.2f" % [
-		_trace_ticks, w, info["branch"], str(info["probe"]), str(info["was_gr"]), str(controller.is_on_floor()),
-		str(info["support"]), info["g"], Vector2(p.x, p.y).length(), p.x, p.y, p.z, v.length(), v_in.length(),
+	var line := "t=%d w=%.4f branch=%s probe=%s was_gr=%s floor=%s support=%s g=%.2f jump=%s buf=%.2f coy=%.2f lock=%.2f r=%.2f p=(%.2f,%.2f,%.2f) v_rot=%.2f v_in=%.2f slides=%s rope=%s len=%.2f" % [
+		_trace_ticks, w, info["branch"], str(info["probe"]), str(info["was_gr"]), str(info["floor"]),
+		str(info["support"]), info["g"], str(info["jump_in"]), info["buf"], info["coy"], info["lock"], Vector2(p.x, p.y).length(), p.x, p.y, p.z, v.length(), v_in.length(),
 		str(slides), str(_rope.is_attached()), _rope.get_rope().get_rope_length()]
 	# Etiqueta la anomalia buscada: "gravedad" (grounded/fricción) sin contacto real.
 	if info["branch"] == "grounded" and slides.empty() and not controller.is_on_floor():

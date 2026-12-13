@@ -9,6 +9,8 @@ const GROUND_CAMERA_ROLL_RATE := 1.5
 enum Landing { NORMAL, SLIDE, TUMBLE }
 const GROUND_PROBE_DISTANCE := 0.1
 const EPS := 0.000001
+const TAKEOFF_LOCK := 0.12  # s tras un salto sin sondeo de suelo mientras sube (rueda)
+const TAKEOFF_MIN_SPEED := 1.0
 export(float) var spin_omega := 0.0
 export(float) var a_axial := 0.0
 export(float) var coriolis_ground_factor := 0.3
@@ -37,6 +39,7 @@ var _tumble_timer := 0.0
 var _slide_active := false
 var _was_grounded := false
 var _air_landed := false
+var _takeoff_time := 0.0
 var _air_collider := ""
 func _init() -> void:
 	if spin_omega <= 0.0: spin_omega = SpinFrameScript.omega_for()
@@ -62,6 +65,7 @@ func get_flight_snapshot() -> Dictionary:
 		"axial": a_axial,
 		"up": [_up.x, _up.y, _up.z],
 		"grounded": _was_grounded,
+		"takeoff": _takeoff_time,
 		"sliding": _slide_active,
 		"tumble_timer": _tumble_timer,
 		"dv": spin_thruster_dv_remaining,
@@ -73,6 +77,7 @@ func restore_flight_snapshot(data: Dictionary) -> void:
 	spin_omega = float(data["omega"])
 	a_axial = float(data["axial"])
 	_was_grounded = bool(data["grounded"])
+	_takeoff_time = float(data.get("takeoff", 0.0))
 	_slide_active = bool(data["sliding"])
 	_tumble_timer = float(data["tumble_timer"])
 	spin_thruster_dv_remaining = float(data["dv"])
@@ -165,6 +170,11 @@ func contact_names(controller, grounded_branch: bool) -> Array:
 	elif _air_collider != "":
 		names.append(_air_collider)
 	return names
+# Fuente unica de contacto de la rueda (paso, salto y animacion). Solo con driver de rueda.
+func owns_contact() -> bool:
+	return _wheel_driver()
+func in_contact() -> bool:
+	return _was_grounded
 func _wheel_driver() -> bool:
 	return is_instance_valid(spin_frame_driver) and spin_frame_driver.has_method("allows_inertial_view")
 func _inertial_view_allowed() -> bool:
@@ -225,7 +235,8 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 		jump_logic.on_air_tick(dt)
 	if jump_logic != null and jump_pressed and not bool(controller.get("_jump_was_pressed")):
 		jump_logic.buffer_jump()
-	var jumped: bool = grounded and jump_logic != null and jump_logic.can_jump(true)
+	# Rueda: coyote + buffer reales (can_jump(grounded) usa el coyote en el aire); resto: solo suelo.
+	var jumped: bool = jump_logic != null and (jump_logic.can_jump(grounded) if _wheel_driver() else grounded and jump_logic.can_jump(true))
 	if jumped:
 		# Salto: fija la componente sobre `up` y sale por aire en este mismo tick
 		# (move_and_slide_with_snap anularia el impulso contra el piso).
@@ -252,6 +263,7 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 				# el nombre correcto evita el error de consola y anima el backflip.
 				controller._emit_anim_event("acrobatic_jumped")
 		jump_logic.consume_jump()
+		_takeoff_time = TAKEOFF_LOCK
 		_slide_active = false
 		_was_grounded = false
 	var external: Vector3 = _external_accel
@@ -288,13 +300,16 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 			spin_thruster_dv_remaining = spin_thruster_dv_max
 	_was_grounded = grounded_now or (not jumped and _air_landed)
 	_air_landed = false
+	_takeoff_time = max(0.0, _takeoff_time - dt)
 	controller.set("_jump_was_pressed", jump_pressed)
 	if is_instance_valid(spin_frame_driver) and spin_frame_driver.has_method("trace_tick"):
 		# Solo observacion: no muta la simulacion.
 		var branch := "jump" if jumped else ("grounded" if grounded else "air")
 		spin_frame_driver.trace_tick(controller, {"branch": branch, "probe": grounded,
 			"was_gr": _was_grounded, "support": has_gravity_support(controller.global_transform.origin),
-			"g": centrifugal_strength(controller.global_transform.origin)})
+			"g": centrifugal_strength(controller.global_transform.origin),
+			"floor": _was_grounded, "raw_floor": controller.is_on_floor(), "jump_in": jump_pressed, "buf": jump_logic.jump_buffer_timer if jump_logic != null else 0.0,
+			"coy": jump_logic.coyote_timer if jump_logic != null else 0.0, "lock": _takeoff_time})
 func _apply_planar_input(controller, dt: float, input, move_input: Vector2, up: Vector3, view: Basis) -> void:
 	var movement_logic = controller.get("movement_logic")
 	if movement_logic == null or not is_instance_valid(movement_logic): return
@@ -369,7 +384,10 @@ func _step_airborne(controller, dt: float, external: Vector3, thruster: Vector3,
 	controller.velocity = target_vel.slide(collision.normal)
 func _probe_ground(controller) -> bool:
 	if not has_gravity_support(controller.global_transform.origin): return false
-	if _was_grounded and controller.is_on_floor(): return true
+	if _wheel_driver():
+		# Tras despegar el impulso no puede cancelarlo el snap del suelo: sin sondeo mientras sube.
+		if _takeoff_time > 0.0 and controller.velocity.dot(_up) > TAKEOFF_MIN_SPEED: return false
+	elif _was_grounded and controller.is_on_floor(): return true
 	if not controller.is_inside_tree() or not controller.has_method("get_world"): return false
 	var world = controller.get_world()
 	if world == null or world.direct_space_state == null: return false

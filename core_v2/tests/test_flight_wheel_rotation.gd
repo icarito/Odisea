@@ -412,3 +412,58 @@ func test_standing_next_to_the_lever_never_sinks_through_the_floor() -> void:
 	assert_bool(physics._was_grounded).is_true()
 	assert_float(Vector2(o.x, o.y).length()).is_less(F + 0.05)
 	assert_float(Vector2(o.x, o.y).length()).is_greater(F - 0.1)
+
+func _standing_wheel():
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.interact()
+	pilot.global_transform.origin = Vector3(0, -(F - 0.02), CZ + 1.5)
+	pilot.velocity = Vector3.ZERO
+	yield(get_tree(), "physics_frame")
+	_fly(pilot, 20, {"move_vec": [1, 0]})
+	return wheel
+
+func test_jump_is_not_eaten_by_floor_probe_after_takeoff() -> void:
+	var wheel = yield(_standing_wheel(), "completed")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	assert_bool(physics._was_grounded).is_true()
+	var floor_pos: Vector3 = pilot.global_transform.origin
+	_fly(pilot, 1, {"move_vec": [1, 0], "jump": true})
+	assert_bool(physics._was_grounded).is_false()
+	# Un reborde detiene la subida del primer tick: el pilot vuelve a la altura del suelo.
+	pilot.global_transform.origin = floor_pos
+	_fly(pilot, 1, {"move_vec": [1, 0]})
+	assert_bool(physics._was_grounded).override_failure_message("el sondeo de suelo no puede cancelar un despegue").is_false()
+	assert_float(pilot.velocity.dot(physics._up)).is_greater(1.0)
+
+func test_floating_is_never_grounded_never_walks_and_cannot_double_jump() -> void:
+	var wheel = yield(_standing_wheel(), "completed")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	assert_bool(pilot.is_on_floor()).is_true()  # estado rancio que antes engañaba al animador
+	var o: Vector3 = pilot.global_transform.origin
+	var r: float = Vector2(o.x, o.y).length()
+	pilot.global_transform.origin = Vector3(o.x * (r - 2.0) / r, o.y * (r - 2.0) / r, o.z)
+	pilot.velocity = Vector3.ZERO
+	for _i in range(20):
+		_fly(pilot, 1, {"move_vec": [1, 0]})
+		assert_bool(physics.in_contact()).is_false()
+		assert_bool(pilot.is_effectively_grounded()).override_failure_message("flotando no puede contar como apoyado").is_false()
+	var before: float = pilot.velocity.dot(physics._up)
+	_fly(pilot, 1, {"jump": true})
+	assert_float(pilot.velocity.dot(physics._up)).override_failure_message("sin doble salto en el aire").is_less(before + 0.5)
+
+func test_repeated_jumps_always_take_off_at_full_spin() -> void:
+	var wheel = yield(_standing_wheel(), "completed")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	for k in range(12):
+		_fly(pilot, 15 + k, {"move_vec": [1, 0]})
+		assert_bool(physics._was_grounded).is_true()
+		_fly(pilot, 1, {"move_vec": [1, 0], "jump": true})
+		_fly(pilot, 3, {"move_vec": [1, 0]})
+		assert_bool(physics._was_grounded).override_failure_message("salto %d" % k).is_false()
+		_fly(pilot, 90, {"move_vec": [1, 0]})

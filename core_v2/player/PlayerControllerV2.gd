@@ -1681,7 +1681,7 @@ func _update_camera_rig_vertical(dt: float) -> void:
 
 	var target_global_y := global_transform.origin.y + base_rig_y - _crouch_camera_drop()
 	var ots_follow_weight := _update_ots_camera_follow_weight(dt)
-	var grounded := is_on_floor() or _just_stepped or _step_grounded_timer > 0.0
+	var grounded := _floor_contact() or _just_stepped or _step_grounded_timer > 0.0
 	var step_transition := _just_stepped or _step_grounded_timer > 0.0
 	var rising := not grounded and velocity.y > 0.05
 	if grounded:
@@ -3777,7 +3777,7 @@ func is_effectively_grounded() -> bool:
 	# hace falta para sostener "grounded" un frame al perder contacto (escalon o
 	# aterrizaje). Sin esto el raycast corre en cada tick de piso (0.26 ms/tick medido
 	# en el Anbernic) y su resultado queda tapado por el OR de abajo.
-	if is_on_floor():
+	if _floor_contact():
 		return true
 	# Stair stepping can lose floor contact for one frame; keep grounded briefly to avoid air-state flicker.
 	var jump_in_progress := false
@@ -3791,7 +3791,14 @@ func is_effectively_grounded() -> bool:
 		var to = from - _up * (step_height + stair_ground_probe_extra)
 		var hit = space_state.intersect_ray(from, to, [ self ], _get_step_support_collision_mask())
 		near_ground = not hit.empty()
-	return is_on_floor() or _just_stepped or _step_grounded_timer > 0.0 or recent_floor_contact or near_ground
+	return _floor_contact() or _just_stepped or _step_grounded_timer > 0.0 or recent_floor_contact or near_ground
+
+# Fuente unica de "apoyado". is_on_floor() solo se refresca con move_and_slide, asi que en la
+# rueda (vuelo con move_and_collide) queda rancio en true y animaba caminata flotando.
+func _floor_contact() -> bool:
+	if spin_real_physics != null and spin_real_physics.owns_contact():
+		return spin_real_physics.in_contact()
+	return is_on_floor()
 
 func _get_step_support_collision_mask() -> int:
 	var support_mask := collision_mask & STEP_SUPPORT_COLLISION_MASK
