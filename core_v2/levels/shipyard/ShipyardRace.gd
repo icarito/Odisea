@@ -397,9 +397,12 @@ func tick(dt: float) -> void:
 	var reel_dir: float = clamp(float(input.reel_dir), -3.0, 3.0)
 	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
 	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
-	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
+	# Gancho grabado (InputDataV2.rope_grapple): un replay con cuerda lo reproduce en vez de
+	# leer Input en vivo, así no diverge.
+	var grappled: bool = bool(input.rope_grapple)
+	rope_input.step(pilot, anchors, aim, grappled, dt,
 		false, _rope_prev_pressed, false, rope_input.touch_toggle_mode, reel_dir)
-	_rope_prev_pressed = Input.is_action_pressed("rope_grapple")
+	_rope_prev_pressed = grappled
 	# Resaltar el perno objetivo mientras no hay cuerda enganchada.
 	if rope_input.is_attached():
 		course.hide_bolt_target()
@@ -448,6 +451,11 @@ func tick(dt: float) -> void:
 # ejecutarse antes que el del padre; lo que garantiza "sin zoom" NO es el orden, sino que
 # aquí se deja zoom_delta_accum en 0 y se marca el evento como handled (así el
 # PlayerControllerV2 del Pilot no lo convierte en zoom). Sin cuerda, la rueda queda para zoom.
+# Rueda CON cuerda enganchada = reel (y sin zoom). OJO con el orden: en Godot 3 el _input de
+# un nodo hijo (el Pilot) puede ejecutarse ANTES que el de este nodo raíz; NO se asume
+# "consumir antes". Lo que evita el zoom es dejar zoom_delta_accum = 0 y marcar el evento
+# handled: aunque el Pilot ya haya acumulado zoom, este handler lo descarta en el mismo frame.
+# La rueda NO marca el dispositivo (no debe pasar al jugador a touch). Sin cuerda, zoom.
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return

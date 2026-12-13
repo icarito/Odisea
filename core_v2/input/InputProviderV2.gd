@@ -567,6 +567,9 @@ func _read_live_input() -> InputDataV2:
 			and (not pointer_is_from_touch() or touch_action_is_explicit("tool_fire_primary"))
 		d.tool_fire_secondary = _action_pressed("tool_fire_secondary")
 		d.cargol_ability = _action_pressed("cargol_ability")
+		# Cuerda grabada: hold + flanco, para que el replay con gancho no diverja.
+		d.rope_grapple = _action_pressed("rope_grapple")
+		d.rope_grapple_pressed = _action_just_pressed("rope_grapple")
 		# C2: el clic COMPARTIDO (botón izquierdo) cede ante interact cuando hay un interactuable
 		# apuntado/en prompt (target vivo). La prioridad es de ese clic compartido: controles
 		# independientes (E, botón de gamepad, touch) no se cancelan entre sí, así que solo se
@@ -732,6 +735,9 @@ func _zero_gameplay_intents(d: InputDataV2) -> void:
 	d.cargol_ability = false
 	d.mouse_delta = Vector2.ZERO
 	d.zoom_delta = 0.0
+	d.reel_dir = 0.0
+	d.rope_grapple = false
+	d.rope_grapple_pressed = false
 	d.fov_override = -1.0
 	d.hardware_mouse_active = false
 
@@ -753,11 +759,13 @@ func add_touch_camera_drag(delta: Vector2) -> void:
 
 func add_touch_camera_zoom(delta: float) -> void:
 	_touch_camera_zoom += delta
+	if delta != 0.0:
+		last_input_device = INPUT_DEVICE_TOUCH
 
 # FD-326: acumula un notch de rueda para el reel de cuerda (-1 recoger, +1 alargar). Se
 # consume una vez por tick en get_input -> InputDataV2.reel_dir (queda grabado en el
 # replay). Lo llama la escena del Astillero desde su _input (evento de rueda con cuerda).
+# La rueda no marca `last_input_device` (no debe pasar al jugador a "touch" ni cambiar el
+# toggle de la cuerda): `_note_active_device` resuelve el dispositivo por el resto del input.
 func add_rope_reel(delta: float) -> void:
 	reel_delta_accum += delta
-	if delta != 0.0:
-		last_input_device = INPUT_DEVICE_TOUCH

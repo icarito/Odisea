@@ -140,6 +140,11 @@ giraba el yaw por *tank-yaw* + auto-align).
 - **Reel**: rueda arriba `rope_reel_in` (recoge, acorta + tira al anclaje, respeta
   `rope_reel_speed`); rueda abajo `rope_reel_out` (alarga hasta `max_len`). En mando, el reel
   va en el pase táctil (LB/RB son restart en #440).
+  - **Replay/ranking (implementado)**: el reel viaja en `InputDataV2.reel_dir` y el gancho
+    en `InputDataV2.rope_grapple`/`rope_grapple_pressed` (serializados en
+    `to_dict`/`from_dict`, alimentados por `InputProviderV2.get_input`), y se limpian en
+    `_zero_gameplay_intents`. Así un replay/fantasma/ranking reproduce la longitud de cuerda
+    sin divergir.
 - **Clic derecho = sólo gancho**: `interact` se anula en vuelo.
 - **Resaltado** del perno objetivo (anillo tenue) antes de enganchar.
 - **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · J/K · Space/Ctrl · E); se ocultan al primer movimiento o ~6 s.

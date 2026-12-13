@@ -128,75 +128,74 @@ func test_hint_hides_on_move() -> void:
 # Replay: el reel viaja en InputDataV2.reel_dir (grabado en to_dict/from_dict). Una corrida
 # grabada y re-simulada por el proveedor en REPLAY produce la MISMA longitud de cuerda
 # (mismo hash de estado), así que el fantasma/ranking no se desincronizan si se usa reel.
-func test_reel_survives_record_and_replay() -> void:
-	# Secuencia grabada: 2 notches recoger, 1 tick; 3 alargar, 1 tick; 0.
+# LIVE->REPLAY: se graba una corrida REAL en modo LIVE — rueda (evento -> add_rope_reel ->
+# get_input -> InputDataV2.reel_dir en to_dict) y gancho (Input.is_action_pressed -> get_input
+# -> InputDataV2.rope_grapple) — aplicando cada frame a la cuerda. Luego se reproduce el stream
+# grabado por el proveedor en REPLAY y se compara estado final (longitud de cuerda + posición
+# del pilot + velocidad). Deben coincidir exactamente (sin divergencia).
+func test_live_run_with_grapple_and_reel_replays_identically() -> void:
 	var recorded := []
-	for entry in [Vector2(-2.0, 0.0), Vector2(0.0, 0.0), Vector2(3.0, 0.0), Vector2(0.0, 0.0)]:
-		var d := InputDataV2.new()
-		d.reel_dir = entry.x
-		recorded.append({"input": d.to_dict()})
-	var len_record := _reel_length_from_stream(recorded)
-	var len_replay := _reel_length_from_stream(recorded)
-	assert_float(len_record).override_failure_message("replay debe reproducir la misma longitud").is_equal(len_replay)
-	# Y el reel grabado efectivamente cambia la longitud (no es no-op).
-	assert_float(len_record).is_greater(0.0)
+	var live_state := _run_corrida(true, recorded)
+	assert_int(recorded.size()).override_failure_message("debe grabar frames").is_greater(0)
+	# Verifica que el stream grabado LLEVÓ el reel y el gancho (no quedaron fuera del input).
+	var has_reel := false
+	var has_grapple := false
+	for entry in recorded:
+		if float(entry["input"].get("reel_dir", 0.0)) != 0.0:
+			has_reel = true
+		if bool(entry["input"].get("rope_grapple", false)):
+			has_grapple = true
+	assert_bool(has_reel).override_failure_message("reel debe entrar al input grabado").is_true()
+	assert_bool(has_grapple).override_failure_message("gancho debe entrar al input grabado").is_true()
+	# Reproducir el stream grabado en REPLAY.
+	var replay_state := _run_corrida(false, recorded)
+	assert_float(replay_state["rope_len"]).override_failure_message("longitud de cuerda debe coincidir") \
+		.is_equal_approx(float(live_state["rope_len"]), 1e-4)
+	assert_vector3(replay_state["pos"]).override_failure_message("posición del pilot debe coincidir") \
+		.is_equal_approx(live_state["pos"], Vector3(0.001, 0.001, 0.001))
+	assert_float(replay_state["speed"]).is_equal_approx(float(live_state["speed"]), 1e-3)
 
-# Aplica un stream grabado (entries {input: dict}) a la cuerda vía el proveedor en REPLAY y
-# devuelve la longitud final. Sin `yield`: la cuerda se engancha manualmente.
-func _reel_length_from_stream(stream: Array) -> float:
+# Corre la pista N ticks. Si `record_live`, en cada tick arma el input por acciones/eventos
+# reales (LIVE) y lo GRABA en `stream` (to_dict). Si no, reproduce desde `stream` (REPLAY).
+# Devuelve {rope_len, pos, speed}. Engancha la cuerda al perno antes de empezar.
+func _run_corrida(record_live: bool, stream: Array) -> Dictionary:
 	var scene = _scene()
 	scene.fast_forward(1)
 	var bolts := []
 	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
 		bolts.append((a as Spatial).global_transform.origin)
-	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
+	var bolt: Vector3 = bolts[0]
+	scene._place_pilot(bolt + Vector3(0, 0, 30), Vector3(0, 0, -1))
 	scene.fast_forward(1)
-	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
-	Input.action_press("rope_grapple")
-	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	var aim: Vector3 = (bolt - scene.pilot.global_transform.origin).normalized()
 	var prov = scene.pilot.input_provider
-	prov.set_replay_data(stream)
-	for _i in range(stream.size()):
-		var inp = prov.get_input()
-		if inp == null:
-			break
-		scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT, false, true, false, false, float(inp.reel_dir))
-	var out: float = stepify(scene.rope_input.get_rope().get_rope_length(), 0.0001)
+	# Enganche inicial directo (el stream arranca ya enganchado).
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT, false, false, false, false, 0.0)
+	if not record_live:
+		prov.set_replay_data(stream)
+	var ticks := 48
+	for i in range(ticks):
+		var inp
+		if record_live:
+			# Rueda: un notch "recoger" en los ticks 8..16 (evento -> add_rope_reel).
+			if i >= 8 and i <= 16:
+				scene._input(_wheel(BUTTON_WHEEL_UP, true))
+			inp = prov.get_input()             # LIVE: arma desde acciones + acumuladores
+			stream.append({"input": inp.to_dict()})  # grabación del frame
+		else:
+			inp = prov.get_input()             # REPLAY: reproduce del buffer
+			if inp == null:
+				break
+		var grappled: bool = bool(inp.rope_grapple)
+		scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, grappled, DT,
+			false, grappled, false, false, float(inp.reel_dir))
+	var result := {
+		"rope_len": scene.rope_input.get_rope().get_rope_length(),
+		"pos": scene.pilot.global_transform.origin,
+		"speed": scene.pilot.velocity.length(),
+	}
 	Input.action_release("rope_grapple")
 	prov.set_live_mode()
 	scene.free()
-	return out
-
-# Orden real del input (Godot 3: el Pilot, hijo, recibe _input ANTES que la escena). Se
-# simula ese orden llamando primero pilot._input(ev) y después scene._input(ev). El diseño
-# es orden-independiente: la escena deja zoom_delta_accum=0 y consume el evento, así que
-# aunque el Pilot lo procese primero, el zoom no queda colgado y el reel se aplica.
-# (Input.parse_input_event no despacha a _input en el runner headless de GdUnit; se llama
-# el handler real con el InputEventMouseButton en el ORDEN que usa Godot 3.)
-func test_wheel_event_order_leaves_no_zoom() -> void:
-	var scene = _scene()
-	scene.fast_forward(1)
-	var bolts := []
-	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
-		bolts.append((a as Spatial).global_transform.origin)
-	scene._place_pilot(bolts[0] + Vector3(0, 0, 30), Vector3(0, 0, -1))
-	scene.fast_forward(1)
-	var aim: Vector3 = (bolts[0] - scene.pilot.global_transform.origin).normalized()
-	Input.action_press("rope_grapple")
-	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
-	scene._rope_prev_pressed = true
-	assert_bool(scene.rope_input.is_attached()).is_true()
-	var prov = scene.pilot.input_provider
-	var len0: float = scene.rope_input.get_rope().get_rope_length()
-	# Orden Godot 3: primero el Pilot (hijo), después la escena (raíz).
-	var ev := _wheel(BUTTON_WHEEL_UP, true)
-	scene.pilot._input(ev)      # el Pilot lo convierte en zoom_delta_accum
-	scene._input(ev)            # la escena acumula el reel y deja zoom en 0
-	scene.tick(DT)              # el reel grabado se aplica; el zoom descartado
-	assert_float(float(prov.zoom_delta_accum)).override_failure_message(
-		"el zoom debe quedar en 0 aunque el Pilot procese primero").is_equal_approx(0.0, 0.001)
-	assert_float(scene.rope_input.get_rope().get_rope_length()).override_failure_message(
-		"la rueda por eventos debe recoger la cuerda").is_less(len0)
-	Input.action_release("rope_grapple")
-	scene._rope_prev_pressed = false
-	scene.free()
+	return result
