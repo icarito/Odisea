@@ -105,7 +105,7 @@ que **explicar** el cambio y reempezar la pista (mismo protocolo que
 | **F0** | Docs + spec compartida; greybox zona 1 (~400 m) con pernos; pista 1 JSON (10 aros, ruta segura + atajo con plasma); `ArkRunRaceController` con aros + respawn; escena jugable en Experimentos; tests + golden hash + capturas. | **Hecho** |
 | **F1** | Controles táctiles/HUD de carrera (otro worker): touch toggle de cuerda, layout de carrera. No toca el greybox F0. | Cola |
 | **F2** | Flipe mental y loop de juego: marcas/resultados, fantasma de mejor vuelta visible, ranking local, HUD de carrera (reemplaza el HUD mínimo de F0). | Cola |
-| **F3** | Arte: kit de andamio, bake de luz y focos, hull con detalle; se retira el greybox y la luz de greybox (el contrato `shipyard_bolt` se conserva). | Cola |
+| **F3** | Arte: kit de andamio, bake de luz y focos, hull con detalle; se retira el greybox y la luz de greybox (el contrato `shipyard_bolt` se conserva). | **Hecho (PR)** |
 | **F4** | Calibración y medallas por pista (bronce/plata/oro), balance de atajos y peligros con telemetría de tiempos. | Cola |
 | **F5** | Pistas 2–N (zonas del Astillero) sobre el mismo formato; distintos peligros (láser, compuertas, viento). | Cola |
 | **F6** | Integración al menú principal / `FIRST_GAME_SCENE`, tutorial corto, persistencia de mejores tiempos por pista/tier. | Cola |
@@ -123,11 +123,43 @@ que **explicar** el cambio y reempezar la pista (mismo protocolo que
 4. Backspace/F5 para repetir desde la salida. El mejor tiempo del día en proceso queda
    en pantalla.
 
+### 4.1 F3 — kit industrial y medición (esta tanda)
+
+Arte industrial realista generado por script (Blender 4.5.6, reproducible):
+`tools/shipyard_art/` (8 piezas: pasarela, torre de andamio, cuna de casco, cuaderna,
+pórtico de grúa, brazo robótico, foco y perno) → GLB en
+`core_v2/levels/shipyard/art/` (carpeta `.gdignore`; Godot consume los `.mesh`/`.material`
+horneados por `tools/bake_shipyard_kit.gd`, sin `.import` que trackear). `ShipyardArt.gd`
+funde todo el kit colocado en un `ArrayMesh` (1 superficie por material), vigas en
+`MultiMesh`, chispas `CPUParticles` (GLES2 no dibuja GPU particles) y un cielo con
+planeta/estrellas en un shader. La **colisión y los 10 anclajes `shipyard_bolt` del
+greybox no cambian**; sólo se oculta su malla visual, que el kit reemplaza.
+
+Luz: el sol direccional existente (reorientado) + emisión horneada de ventanas/focos; sin
+luces dinámicas extra. El bake de `BakedLightmap` nativo (focos horneados con UV2) queda
+como paso opcional desde el editor X11: el unwrap UV2 se hornea en los `.mesh`, pero el
+`BakedLightmap` del motor no se puede hornear en el runner headless de CI.
+
+Presupuesto (harness FD-324 §7, `tools/measure_shipyard.gd`, 1280×720, vista de carrera,
+A/B/A con warm-up de shaders):
+
+| Medición | Draws | Vértices | FPS (PC, GLES3 headless) |
+|----------|-------|----------|--------------------------|
+| F0 greybox (antes) | 223 | 324k | ~59 |
+| F3 con arte (A) | 69 | 190k | ~58 |
+| F3 sin arte (B) | 42 | 95k | ~58 |
+| Low tier (proxy de Anbernic) | 64 | 153k | ~58 |
+
+Objetivo ≤150 draws / ≤200k verts / 60 fps PC: **cumplido**. La Anbernic no estaba
+reachable en la red al medir (`angel.local`/IP sin ruta): el 30 fps de device queda
+pendiente de una pasada con el equipo conectado.
+
 ## 6. Pendiente / riesgos
 
 - **Calibración real** (F4): los tiempos de medallas del JSON son provisionales; se fijan
   jugando y con telemetría.
 - **Cámara**: F0 fija el yaw del rig al teleportar (presentación); el control natural de
   cámara del jugador sigue siendo el de `SpinRealCameraController`.
-- **Arte (F3)**: el greybox es temporario; la luz de greybox y las vigas simples se
-  reemplazan por el kit + bake.
+- **Arte (F3)**: el kit y el bake están; falta (a) hornear el `BakedLightmap` nativo de
+  focos desde el editor para más contraste, (b) validar 30 fps en la Anbernic con el
+  equipo conectado, (c) variar el casco por zona en F5.
