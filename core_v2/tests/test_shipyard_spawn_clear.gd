@@ -30,19 +30,23 @@ func _suits() -> Array:
 		ids.append(String(suit.id))
 	return ids
 
-# Nombres de colisionadores (≠ pilot) que solapa el capsule del pilot en `pos`.
-func _overlap(scene, pos: Vector3) -> Array:
+# Nombres de colisionadores (≠ pilot) que solapa el cuerpo REAL del pilot en `pos`.
+# Usa el shape y el Transform del CollisionShape del Pilot (cápsula en Y, no una cápsula
+# reconstruida en identidad: en Godot 3 la cápsula va en Z local) y su collision_mask (79),
+# así cubre pies y cabeza —no sólo el torso— y no da falsos positivos al frente/atrás.
+func _overlap(scene, pos: Vector3, basis: Basis = Basis.IDENTITY) -> Array:
+	var pilot = scene.pilot
+	var cs: CollisionShape = pilot.get_node("CollisionShape")
 	var q := PhysicsShapeQueryParameters.new()
-	var capsule := CapsuleShape.new()
-	capsule.radius = 0.5
-	capsule.height = 1.0
-	q.set_shape(capsule)
-	q.transform = Transform(Basis.IDENTITY, pos + Vector3(0, 1, 0))
-	q.collision_mask = 1
+	q.set_shape(cs.shape)
+	q.transform = Transform(basis, pos) * cs.transform
+	q.collision_mask = pilot.collision_mask
+	q.exclude = [pilot.get_rid()]
 	var out: Array = []
-	for hit in scene.get_world().direct_space_state.intersect_shape(q, 8):
-		if hit.get("collider") != scene.pilot:
-			out.append(String(hit.get("collider").name))
+	for hit in scene.get_world().direct_space_state.intersect_shape(q, 16):
+		var c = hit.get("collider")
+		if c != pilot and c != null:
+			out.append(String(c.get_name()))
 	return out
 
 func test_spawn_is_not_embedded_for_every_suit() -> void:
@@ -78,5 +82,28 @@ func test_restart_total_spawn_is_not_embedded() -> void:
 	scene.fast_forward(1)
 	var pos: Vector3 = scene.pilot.global_transform.origin
 	assert_array(_overlap(scene, pos)).is_empty()
+	remove_child(scene)
+	scene.free()
+
+# Prueba negativa: si metemos una caja sólida en el punto de spawn, la medición DEBE
+# detectar solape. Garantiza que el test no da verde por un sensor ciego.
+func test_overflow_detects_a_box_placed_at_spawn() -> void:
+	var scene = _fresh_scene("standard")
+	scene.fast_forward(1)
+	var pos: Vector3 = scene.pilot.global_transform.origin
+	assert_array(_overlap(scene, pos)).override_failure_message(
+		"El spawn ya debía estar libre antes de meter la caja").is_empty()
+	var box := StaticBody.new()
+	box.name = "TestBoxAtSpawn"
+	box.collision_layer = 1
+	var shape := CollisionShape.new()
+	var box_shape := BoxShape.new()
+	box_shape.extents = Vector3(2, 2, 2)
+	shape.shape = box_shape
+	box.add_child(shape)
+	box.global_transform.origin = pos + Vector3(0, 1, 0)
+	scene.add_child(box)
+	scene.fast_forward(1)
+	assert_array(_overlap(scene, pos)).contains(["TestBoxAtSpawn"])
 	remove_child(scene)
 	scene.free()
