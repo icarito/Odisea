@@ -457,6 +457,11 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 	fwd = fwd.normalized()
 	var right: Vector3 = fwd.cross(up).normalized()
 	pilot.global_transform = Transform(Basis(right, up, -fwd), pos)
+	# Red de seguridad: si el punto de spawn/respawn cayera dentro de geometría, subir hasta
+	# quedar libre (sin solape: no-op, así el spawn actual (6,0,28) no cambia).
+	var safe_pos: Vector3 = clear_of_collision(pos, up)
+	if safe_pos != pos:
+		pilot.global_transform.origin = safe_pos
 	_face_camera(fwd)
 	pilot.velocity = Vector3.ZERO
 	pilot.set_sim_up(up)
@@ -471,6 +476,37 @@ func _place_pilot(pos: Vector3, forward: Vector3) -> void:
 		physics._slide_active = false
 		physics._tumble_timer = 0.0
 		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
+
+# Empuja `pos` fuera de la colisión del nivel si el shape del pilot la solapa. Devuelve el
+# punto (posiblemente movido hacia arriba/adelante). Sin solape devuelve `pos` intacto: el
+# spawn actual (6,0,28) queda igual. Red de seguridad para arte/pistas futuras.
+func clear_of_collision(pos: Vector3, up: Vector3) -> Vector3:
+	if pilot == null:
+		return pos
+	var world := get_world()
+	if world == null:
+		return pos
+	var space = world.direct_space_state
+	if space == null:
+		return pos
+	var clear := 0.6
+	for step in range(10):
+		if not _pilot_overlaps_at(space, pos + up * float(step) * clear):
+			return pos + up * float(step) * clear
+	return pos + up * 6.0
+
+func _pilot_overlaps_at(space, pos: Vector3) -> bool:
+	var q := PhysicsShapeQueryParameters.new()
+	var capsule := CapsuleShape.new()
+	capsule.radius = 0.5
+	capsule.height = 1.0
+	q.set_shape(capsule)
+	q.transform = Transform(Basis.IDENTITY, pos + Vector3(0, 1, 0))
+	q.collision_mask = 1 # colisión de mundo (greybox/kit), mismo contrato del nivel
+	for hit in space.intersect_shape(q, 8):
+		if hit.get("collider") != pilot:
+			return true
+	return false
 
 # Apunta la cámara 3ra persona hacia la marcha. El CameraRig lo gobierna PlayerControllerV2
 # desde su `yaw`/`pitch` (prefijo identidad en SPIN_REAL), así que se escribe el yaw del
