@@ -124,7 +124,7 @@ Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-32
 ### 10.2 Correcciones de conflicto (obligatorias)
 
 - `run` **no** comparte `Shift` con `thruster_boost` (Shift quedó solo en el propulsor; `run` = L3).
-- `zero_g_roll_left/right` = `J`/`K` (antes `Q`/`E` pisaban propulsor/cuerda; `L` chocaba con `toggle_flashlight`, por eso `J`, no `L`).
+- `zero_g_roll_left` = `J` (phys 74) y `zero_g_roll_right` = `K` (phys 75). `J`/`K`, **no `L`/`K`**: `L` es `toggle_flashlight`. Antes `Q`/`E` pisaban propulsor/cuerda.
 - `jump` en mando = `A` (btn 0); `B` libre (volver/pausa en UI).
 - Eje del gatillo = índices **4** (LT) y **7** (RT); no usar `JOY_ANALOG_L2/R2` como índice de eje.
 
