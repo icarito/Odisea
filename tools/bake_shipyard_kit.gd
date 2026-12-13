@@ -2,7 +2,7 @@ extends SceneTree
 
 # bake_shipyard_kit.gd — Hornea el kit modular del Astillero orbital (FD-326 F3).
 #
-# Fuente:   core_v2/levels/shipyard/art/<pieza>.glb  (Blender 4.5.6, tools/shipyard_art/)
+# Fuente:   core_v2/levels/shipyard/art/src/<pieza>.glb  (.gdignore; Blender 4.5.6, tools/shipyard_art/)
 # Producto: core_v2/levels/shipyard/art/<pieza>.mesh       ArrayMesh (una superficie por
 #                                                          MATERIAL; la colisión NO sale
 #                                                          de acá)
@@ -23,8 +23,11 @@ extends SceneTree
 #
 # Run: "$(sh tools/godot_bin.sh)" --path . --no-window -s tools/bake_shipyard_kit.gd
 
-const SRC_DIR := "res://core_v2/levels/shipyard/art/"
-const MAT_DIR := SRC_DIR
+# Fuente (.glb) bajo art/src/ (carpeta .gdignore: no entra al pck ni genera .import).
+# Producto (.mesh/.material) en art/ normal: recursos nativos que SÍ se exportan.
+const SRC_DIR := "res://core_v2/levels/shipyard/art/src/"
+const OUT_DIR := "res://core_v2/levels/shipyard/art/"
+const MAT_DIR := OUT_DIR
 const PIECES := ["bracing_deck", "scaffold_tower", "hull_knee", "hull_frame",
 	"gantry_crane", "robot_arm", "work_lamp", "bolt_rig"]
 const LIGHTMAP_TEXEL := 4.0
@@ -78,7 +81,7 @@ func _bake(piece: String) -> bool:
 		merged.surface_set_name(merged.get_surface_count() - 1, String(by_material[key]["mat"].resource_name))
 	var uv2_ok: bool = merged.lightmap_unwrap(Transform(), LIGHTMAP_TEXEL) == OK
 	merged.set_lightmap_size_hint(Vector2(256, 256))
-	var out := SRC_DIR + piece + ".mesh"
+	var out := OUT_DIR + piece + ".mesh"
 	merged.take_over_path(out)
 	var ok: bool = ResourceSaver.save(out, merged) == OK
 	var tris: int = merged.get_faces().size() / 3

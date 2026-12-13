@@ -38,17 +38,17 @@ func _run() -> void:
 	for _i in range(30):
 		yield(self, "idle_frame")
 
+	# Se mide/captura en el VIEWPORT PRINCIPAL (el camino real del juego). Un Viewport hijo
+	# con own_world=false renderiza ADEMÁS de la ventana y duplicaba draws/vértices en el
+	# contador de VisualServer: los números no reflejaban lo que ve el jugador.
 	var res := _res()
-	_vp = Viewport.new()
+	_vp = get_root().get_viewport()
 	_vp.size = res
-	_vp.own_world = false
-	_vp.render_target_update_mode = Viewport.UPDATE_ALWAYS
-	root.add_child(_vp)
 	_cam = Camera.new()
 	_cam.fov = 70.0
 	_cam.far = 4000.0
 	_cam.current = true
-	_vp.add_child(_cam)
+	root.add_child(_cam)
 
 	var points := _points()
 	# Primera vista por defecto: panorama de la salida hacia los aros.
@@ -71,19 +71,21 @@ func _run() -> void:
 		if gb != null:
 			_show_all_meshes(gb)
 
-	if OS.get_environment("ABBA") == "1":
-		var art := root.get_node_or_null("ShipyardArt")
-		var a1 = yield(_sample("A arte"), "completed")
-		if art != null:
-			art.visible = false
-		var b = yield(_sample("B greybox"), "completed")
-		if art != null:
-			art.visible = true
-		var a2 = yield(_sample("A arte (2)"), "completed")
-		_report([a1, b, a2])
-	else:
-		var only = yield(_sample(_title()), "completed")
-		_report([only])
+	var art := root.get_node_or_null("ShipyardArt")
+	for p in points:
+		_cam.look_at_from_position(p["eye"], p["look"], Vector3.UP)
+		if OS.get_environment("ABBA") == "1":
+			var a1 = yield(_sample("%s A arte" % p["name"]), "completed")
+			if art != null:
+				art.visible = false
+			var b = yield(_sample("%s B greybox" % p["name"]), "completed")
+			if art != null:
+				art.visible = true
+			var a2 = yield(_sample("%s A2" % p["name"]), "completed")
+			_report([a1, b, a2])
+		else:
+			var only = yield(_sample("%s %s" % [p["name"], _title()]), "completed")
+			_report([only])
 
 	if OS.get_environment("SHOT_DIR") != "":
 		var dir: String = OS.get_environment("SHOT_DIR")

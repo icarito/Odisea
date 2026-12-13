@@ -23,6 +23,71 @@ func _count_class(root: Node, cls: String) -> int:
 		n += _count_class(c, cls)
 	return n
 
+func test_kit_bolts_are_actually_drawn_at_each_anchor() -> void:
+	# P1 de review: _build_bolts debía correr ANTES de _commit_static(); si no, el perno de
+	# kit se acumulaba y no se dibujaba, y al ocultar el mástil del greybox los 10 anclajes
+	# quedaban invisibles. Verificación: hay vértices del StaticKit cerca de CADA anclaje.
+	var scene = _fresh_scene()
+	var verts: Array = _static_kit_vertices(scene.get_node("ShipyardArt/StaticKit"))
+	assert_int(verts.size()).is_greater(0)
+	var anchors := get_tree().get_nodes_in_group("shipyard_bolt")
+	assert_int(anchors.size()).is_equal(10)
+	for anchor in anchors:
+		var at: Vector3 = (anchor as Spatial).global_transform.origin
+		var near := 0
+		for v in verts:
+			if (v as Vector3).distance_to(at) < 2.5:
+				near += 1
+		assert_int(near).override_failure_message(
+			"sin perno de kit dibujado en el anclaje %s (vértices cerca=%d)" % [anchor.name, near]
+		).is_greater(0)
+	remove_child(scene)
+	scene.free()
+
+func test_art_resources_are_export_safe() -> void:
+	# P1 de review: si .mesh/.material viven bajo un directorio con .gdignore, el exportador
+	# de Godot 3 los salta y el arte queda invisible en Android/web/Anbernic. Contrato: el
+	# directorio de PRODUCTOS (art/) NO tiene .gdignore; las fuentes (.glb) viven en art/src/
+	# con .gdignore. Cada producto debe ser cargable por ResourceLoader.
+	var out_dir := "res://core_v2/levels/shipyard/art/"
+	var src_dir := out_dir + "src/"
+	assert_bool(Directory.new().file_exists(ProjectSettings.globalize_path(out_dir + ".gdignore"))).is_false()
+	assert_bool(Directory.new().file_exists(ProjectSettings.globalize_path(src_dir + ".gdignore"))).is_true()
+	for piece in ["bracing_deck", "scaffold_tower", "hull_knee", "hull_frame",
+			"gantry_crane", "robot_arm", "work_lamp", "bolt_rig"]:
+		var mesh_path: String = out_dir + piece + ".mesh"
+		assert_bool(ResourceLoader.exists(mesh_path)).override_failure_message(
+			"falta o no carga %s" % mesh_path).is_true()
+	for m in ["beam", "frame", "safety", "trim", "deck", "chrome", "lamp", "beacon",
+			"hull", "hull_raw", "screen", "cable"]:
+		var mat_path: String = out_dir + "M_" + m + ".material"
+		if ResourceLoader.exists(mat_path):
+			assert_bool(load(mat_path) is SpatialMaterial).is_true()
+
+func test_sparks_rearm_after_restart() -> void:
+	# P2 de review: la fase de chispas es función pura de t (bucket = int(t/periodo)). Tras
+	# una corrida larga (t=60) y un reinicio (t vuelve a 0), avanzar 1 s debe volver a
+	# disparar: el contador de disparos sube aunque t sea mucho menor que en la corrida larga.
+	var scene = _fresh_scene()
+	var art = scene.get_node("ShipyardArt")
+	assert_int(art.spark_count()).is_greater(0)
+	art.refresh(60.0)
+	var after_long: int = art.spark_dispatches()
+	assert_int(after_long).is_greater(0)
+	# Reinicio: t_sim vuelve a 0; avanzar unos segundos debe rearmar y volver a disparar.
+	art.refresh(0.0)
+	art.refresh(1.0)
+	var after_restart: int = art.spark_dispatches()
+	assert_int(after_restart).is_greater(after_long)
+	remove_child(scene)
+	scene.free()
+
+func _static_kit_vertices(mi: MeshInstance) -> Array:
+	var out: Array = []
+	for s in range(mi.mesh.get_surface_count()):
+		out.append_array(mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX])
+	return out
+
 func test_ten_bolt_anchors_still_exist() -> void:
 	var scene = _fresh_scene()
 	var bolts := get_tree().get_nodes_in_group("shipyard_bolt")

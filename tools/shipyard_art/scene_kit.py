@@ -202,25 +202,20 @@ def scaffold_tower():
 
 def hull_knee():
     # Recubrimiento del cajón de colisión del greybox (26×10×32), leído como casco a medio
-    # construir. Low-poly agresivo (≤200k verts visibles): flancos en 4 tramos largos, techo
-    # escalonado, pocas ventanas y franja de seguridad.
-    n = 4
-    seg = 8.0
+    # construir. Low-poly (presupuesto ≤200k verts visibles): flancos en 2 tramos largos,
+    # techo, franja de seguridad, quilla y una ventana por lado. Sin duplicar detalle.
     half_w = 13.0
-    for i in range(n):
-        z = -16.0 + seg * (i + 0.5)
-        box("Roof_%d" % i, (0.0, 9.2, z), (half_w * 0.9, 0.6, seg * 0.96), "hull")
-        for sx in (-1, 1):
-            box("Flank_%d_%d" % (i, sx), (sx * (half_w - 1.0), 4.6, z), (1.6, 9.2, seg * 0.96), "hull")
-    # Dos juntas verticales y dos ventanas por lado (espaciadas).
+    box("Roof", (0.0, 9.2, 0.0), (half_w * 0.9, 0.6, 32.0), "hull")
     for sx in (-1, 1):
+        box("Flank_%d" % sx, (sx * (half_w - 1.0), 4.6, 0.0), (1.6, 9.2, 32.0), "hull")
+        # Juntas cada 16 m (2 por lado) y una ventana larga por lado.
         for k in (-8.0, 8.0):
-            box("Seam_%d_%d" % (int(k), sx), (sx * (half_w + 0.02), 4.6, k), (0.3, 9.0, 0.25), "beam")
-        for k in (-10.0, 0.0, 10.0):
-            box("Win_%d_%d" % (int(k), sx), (sx * (half_w + 0.05), 6.4, k), (0.04, 1.0, 2.2), "screen")
+            box("Seam_%d_%d" % (int(k), sx), (sx * (half_w + 0.02), 4.6, k), (0.3, 9.0, 0.3), "beam")
+        # Ventanal alto y largo dividido por montantes (lectura clara de "encendido").
+        for k in (-11.0, -3.7, 3.7, 11.0):
+            box("Win_%d_%d" % (sx, int(k)), (sx * (half_w + 0.05), 6.0, k), (0.05, 2.4, 6.2), "screen")
         # Franja de seguridad ámbar en el borde superior.
         box("Stripe_%d" % sx, (sx * (half_w + 0.1), 9.3, 0.0), (0.2, 0.2, 32.0), "safety")
-    # Quilla vista (lectura de "a medio construir").
     box("Keel", (0.0, 0.15, 0.0), (half_w * 1.4, 0.4, 32.0), "beam")
 
 

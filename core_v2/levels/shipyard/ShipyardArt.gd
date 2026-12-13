@@ -40,9 +40,12 @@ func build(track: Dictionary) -> void:
 	_build_sky()
 	_build_hull(track)
 	_build_route_dressing(track)
+	# Perno de kit + estático ANTES de commitear: si se acumulaba después de
+	# `_commit_static()` el perno no se dibujaba y los 10 anclajes quedaban invisibles.
+	_build_bolts(track)
 	_commit_static()
 	_build_mm_beams(track)
-	_build_bolts(track)
+	# Sólo se ocultan mástiles/placas de perno del greybox DESPUÉS de dibujar el perno de kit.
 	_hide_legacy_visuals()
 	_hide_legacy_bolt_visuals()
 	_build_sparks(track)
@@ -131,15 +134,17 @@ func _build_hull(track: Dictionary) -> void:
 	# del colisionador: menos triángulos para el mismo encuadre. Algunos tramos faltan
 	# (chapa pendiente) para que se lea "a medio construir".
 	var seg_len := 32.0
-	var z_start: float = float(bounds["min_z"]) - seg_len
-	var z_end: float = float(bounds["max_z"]) + seg_len
+	# Pista exacta (sin margen extra de un segmento por lado) para quedar bajo el budget de
+	# vértices: el casco enmarca la ruta, no necesita sobresalir.
+	var z_start: float = float(bounds["min_z"])
+	var z_end: float = float(bounds["max_z"])
 	var count: int = max(1, int(ceil((z_end - z_start) / seg_len)))
 	var length: float = z_end - z_start
 	var i := 0
 	var z := z_start + seg_len * 0.5
 	while i < count:
-		# Hueco de chapa en un tramo cada 5 (lectura de casco en construcción).
-		if i % 5 != 3:
+		# Hueco de chapa en un tramo cada 4 (lectura de casco a medio construir).
+		if i % 4 != 3:
 			for side in [-1.0, 1.0]:
 				_place("hull_knee", Transform(Basis.IDENTITY, Vector3(side * HULL_SIDE, -HULL_DROP, z)))
 		i += 1
@@ -289,7 +294,7 @@ func _build_sparks(track: Dictionary) -> void:
 		p.color = Color(1.0, 0.72, 0.32)
 		p.transform.origin = at + Vector3.UP * 5.0
 		sparks.add_child(p)
-		_sparks.append({"emitter": p, "next": 0.0, "index": i})
+		_sparks.append({"emitter": p, "last_bucket": -1, "dispatches": 0, "index": i})
 
 func _spark_mesh() -> Mesh:
 	if _mesh_cache.has("__spark"):
@@ -309,12 +314,17 @@ func _spark_mesh() -> Mesh:
 
 # --- Ciclo de presentación (llamado desde ShipyardRace.tick) ---------------------------
 
-# `t` = t_sim acumulado. Cada emisor dispara según su fase fija: determinista y sin
-# reloj de pared (presentación pura, no altera el estado de la carrera).
+# `t` = t_sim acumulado. La fase es una función PURA de `t` (bucket = int(t/periodo)): al
+# reiniciar la carrera `t_sim` vuelve a 0 y el bucket también, así que las chispas se
+# rearman solas (un contador que sólo avanza dejaría mudas las chispas tras cada reinicio).
+# Determinista y sin reloj de pared; no altera el estado de la carrera.
 func refresh(t: float) -> void:
 	for entry in _sparks:
-		if t >= float(entry["next"]):
-			entry["next"] = float(entry["next"]) + SPARK_INTERVAL * (2.0 + float(int(entry["index"]) % 3))
+		var period: float = SPARK_INTERVAL * (2.0 + float(int(entry["index"]) % 3))
+		var bucket: int = int(floor(t / period))
+		if bucket != int(entry["last_bucket"]):
+			entry["last_bucket"] = bucket
+			entry["dispatches"] = int(entry["dispatches"]) + 1
 			(entry["emitter"] as CPUParticles).restart()
 
 # --- Cielo: planeta + estrellas -------------------------------------------------------
@@ -365,6 +375,14 @@ func static_surface_count() -> int:
 
 func spark_count() -> int:
 	return _sparks.size()
+
+# Disparos acumulados de todas las chispas (observable para tests: sube con t, se rearma
+# al rebobinar t).
+func spark_dispatches() -> int:
+	var n := 0
+	for entry in _sparks:
+		n += int(entry["dispatches"])
+	return n
 
 func bolt_visuals_hidden() -> int:
 	var greybox := get_parent().get_node_or_null("Greybox")

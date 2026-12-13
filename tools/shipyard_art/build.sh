@@ -7,7 +7,7 @@
 #
 # Entorno:
 #   BLENDER     binario de Blender 4.5.6 (default: ~/Descargas/blender-4.5.6-linux-x64/blender)
-#   ART_OUT     destino de los GLB   (default: core_v2/levels/shipyard/art)
+#   ART_OUT     destino de los GLB   (default: core_v2/levels/shipyard/art/src — .gdignore)
 #   ART_PREVIEW destino de los PNG   (default: $ART_PREVIEW_DEFAULT, fuera del repo)
 #   RES         resolución del PNG   (default: 900)
 #
@@ -17,7 +17,7 @@ set -e
 
 BLENDER="${BLENDER:-$HOME/Descargas/blender-4.5.6-linux-x64/blender}"
 HERE=tools/shipyard_art
-ART_OUT="${ART_OUT:-core_v2/levels/shipyard/art}"
+ART_OUT="${ART_OUT:-core_v2/levels/shipyard/art/src}"
 ART_PREVIEW="${ART_PREVIEW:-/run/media/icarito/DATA/ao-scratch-src97/kit_preview}"
 RES="${RES:-900}"
 
