@@ -3,10 +3,15 @@ extends StaticBody
 # Dimensiones en el marco corrotante de SpinFrame. El eje atraviesa XY=(0,0).
 const CENTER := Vector3(0, 0, -30)
 const FLOOR_RADIUS := 12.0
-const CEILING_RADIUS := 9.0
-const HALF_DEPTH := 2.25
+# Techo a 4.3: el salto a 8 rpm sube la camara de tercera persona hasta r=5.22 (pies a 8.12,
+# medido sin techo); 4.3 deja 0.92 m libres, 0.62 m tras el radio de camara (~0.3).
+const CEILING_RADIUS := 4.3
+const HALF_DEPTH := 3.0
 const SEGMENTS := 32
-const LEVER_MOUNT := Vector3(0, -10.55, -27.2)
+# Palanca y anclajes viven justo delante de la cara frontal (+Z), en el borde del acceso.
+const LEVER_MOUNT := Vector3(0, -10.55, CENTER.z + HALF_DEPTH + 0.55)
+const ANCHOR_RADIUS := (FLOOR_RADIUS + CEILING_RADIUS) * 0.5
+const ANCHOR_Z_OFFSET := HALF_DEPTH + 0.65
 const SHELL_THICKNESS := 0.28
 
 static func is_front_open(index: int) -> bool:
@@ -36,7 +41,7 @@ func build() -> Array:
 		if not is_front_open(index):
 			_add_wall(basis, radial, HALF_DEPTH, metal)
 		if index % 8 == 0:
-			var anchor: Vector3 = CENTER + radial * 10.5 + Vector3.BACK * 2.9
+			var anchor: Vector3 = CENTER + radial * ANCHOR_RADIUS + Vector3.BACK * ANCHOR_Z_OFFSET
 			anchors.append(anchor)
 			_add_anchor(anchor, basis, beacon, safety)
 	var mount_height: float = FLOOR_RADIUS + LEVER_MOUNT.y

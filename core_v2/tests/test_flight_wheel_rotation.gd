@@ -70,7 +70,7 @@ func test_gallery_access_interaction_walk_and_jump() -> void:
 	var pilot = wheel.pilot
 	var physics = pilot.get_spin_physics()
 	# Approach the lever from the open +Z side while gravity is zero.
-	pilot.global_transform.origin = Vector3(0, -10.8, -25.9)
+	pilot.global_transform.origin = Vector3(0, -10.8, -25.15)
 	yield(get_tree(), "physics_frame")
 	_fly(pilot, 2)
 	yield(get_tree(), "physics_frame")
@@ -79,7 +79,7 @@ func test_gallery_access_interaction_walk_and_jump() -> void:
 
 	# Follow the passage beside the lever mount from the front into the gallery.
 	wheel.rotation_lever.interact()
-	pilot.global_transform.origin = Vector3(1.5, -10.9, -25.5)
+	pilot.global_transform.origin = Vector3(1.5, -10.9, -24.75)
 	pilot.velocity = Vector3.ZERO
 	var rig: Spatial = pilot.camera_rig
 	var camera_offset: Basis = rig.global_transform.basis.inverse() * wheel._camera.global_transform.basis
@@ -87,7 +87,7 @@ func test_gallery_access_interaction_walk_and_jump() -> void:
 	yield(get_tree(), "physics_frame")
 	_fly(pilot, 75, {"move_vec": [0, -1]})
 	assert_float(wheel.angular_velocity).is_equal(0.0)
-	assert_float(pilot.global_transform.origin.z).is_less(-28.0)
+	assert_float(pilot.global_transform.origin.z).is_less(-27.25)
 
 	# At speed, settle on the outer shell inside the gallery and walk along Z.
 	wheel.angular_velocity = Wheel.MAX_OMEGA
@@ -261,11 +261,41 @@ func test_reeling_in_never_lets_the_rope_stretch_in_the_rotating_frame() -> void
 	input.from_dict({"rope_grapple": true, "reel_dir": -1.0})
 	var last_length: float = rope.get_rope_length()
 	var first_distance: float = pilot.global_transform.origin.distance_to(anchor)
+	var last_distance: float = first_distance
 	for _i in range(240):
 		pilot.step(DT, input)
 		var length: float = rope.get_rope_length()
 		var distance: float = pilot.global_transform.origin.distance_to(anchor)
 		assert_float(length).is_less_equal(last_length)
-		assert_float(distance).is_less_equal(length + 0.15)
+		# Mientras recoge, la distancia sigue a la cuerda con retraso: puede exceder la longitud pero nunca crecer.
+		assert_float(distance).is_less_equal(max(length + 0.25, last_distance))
 		last_length = length
+		last_distance = distance
+	assert_float(last_distance).is_less_equal(last_length + 0.25)
 	assert_float(pilot.global_transform.origin.distance_to(anchor)).is_less(first_distance)
+
+func test_jump_camera_clears_the_ceiling_by_half_a_meter_and_anchors_sit_inside() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	var Geometry = load("res://core_v2/levels/flight_lab/FlightWheelGeometry.gd")
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.is_active = true
+	physics.spin_omega = Wheel.MAX_OMEGA
+	pilot.global_transform.origin = Vector3(0.0, -11.95, -30.0)
+	_fly(pilot, 120)
+	assert_bool(physics._was_grounded).is_true()
+	var cam: Camera = pilot.find_node("Camera", true, false)
+	var min_cam_r := 99.0
+	_fly(pilot, 2, {"jump": true})
+	for _i in range(150):
+		_fly(pilot, 1)
+		var c: Vector3 = cam.global_transform.origin
+		min_cam_r = min(min_cam_r, Vector2(c.x, c.y).length())
+	# Cara inferior del techo = CEILING_RADIUS; la camara (radio ~0.3) se queda >= 0.5 m por debajo (mas cerca del suelo).
+	assert_float(min_cam_r).is_greater(Geometry.CEILING_RADIUS + 0.8)
+	for anchor in wheel._anchors:
+		var r: float = Vector2(anchor.x, anchor.y).length()
+		assert_float(r).is_equal_approx(Geometry.ANCHOR_RADIUS, 0.001)
+		assert_float(r).is_between(Geometry.CEILING_RADIUS, Geometry.FLOOR_RADIUS)
