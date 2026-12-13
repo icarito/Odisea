@@ -14,6 +14,8 @@ var mouse_delta_accum := Vector2()
 # grabado en el stream (y el replay lo reproduzca).
 var hud_widget_activate_slot := -1
 var zoom_delta_accum := 0.0
+# FD-326: recogida/alarga de cuerda por rueda (notches), grabada en InputDataV2.reel_dir.
+var reel_delta_accum := 0.0
 # Latch del auto-sprint analogico (histeresis 0.85/0.7): evita el flicker de sprint
 # cuando la deflexion del stick virtual ronda el umbral.
 var _auto_sprint_engaged := false
@@ -686,10 +688,13 @@ func _read_live_input() -> InputDataV2:
 			
 		d.zoom_delta = zoom_delta_accum + digital_zoom + _touch_camera_zoom
 		_touch_camera_zoom = 0.0
+		# Reel de cuerda: entra al stream grabado (afecta longitud de cuerda => replay/ghost).
+		d.reel_dir = reel_delta_accum
 
 	# Limpiamos los acumuladores real aquí SIEMPRE para evitar fugas si se re-activa
 	mouse_delta_accum = Vector2()
 	zoom_delta_accum = 0.0
+	reel_delta_accum = 0.0
 
 	# Gate global: puntero liberado por el juego en gameplay (no HUD, no pausa, sin UI que lo
 	# pida). Se anulan SOLO los intents de gameplay, para que el hardware no llegue a ningun
@@ -748,5 +753,11 @@ func add_touch_camera_drag(delta: Vector2) -> void:
 
 func add_touch_camera_zoom(delta: float) -> void:
 	_touch_camera_zoom += delta
+
+# FD-326: acumula un notch de rueda para el reel de cuerda (-1 recoger, +1 alargar). Se
+# consume una vez por tick en get_input -> InputDataV2.reel_dir (queda grabado en el
+# replay). Lo llama la escena del Astillero desde su _input (evento de rueda con cuerda).
+func add_rope_reel(delta: float) -> void:
+	reel_delta_accum += delta
 	if delta != 0.0:
 		last_input_device = INPUT_DEVICE_TOUCH
