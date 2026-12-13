@@ -220,3 +220,52 @@ func test_floating_pilot_keeps_inertial_state_and_body_through_the_ramp() -> voi
 		var body: Basis = Basis(Vector3.BACK, wheel.spin_angle) * pilot.global_transform.basis
 		assert_vector3(body.y).is_equal_approx(body_0.y, Vector3(0.01, 0.01, 0.01))
 		assert_vector3(body.z).is_equal_approx(body_0.z, Vector3(0.01, 0.01, 0.01))
+
+func test_free_body_follows_the_camera_with_thrust_and_never_the_radial() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var start := Vector3(4.0, -10.45, -29.5)
+	pilot.global_transform.origin = start
+	pilot.velocity = -Vector3(0.0, 0.0, Wheel.MAX_OMEGA).cross(start)
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.is_active = true
+	pilot.get_spin_physics().spin_omega = Wheel.MAX_OMEGA
+	var cam: Camera = pilot.find_node("Camera", true, false)
+	_fly(pilot, 120)
+	var radial_up: Vector3 = -Vector3(pilot.global_transform.origin.x, pilot.global_transform.origin.y, 0.0).normalized()
+	# Sin input el cuerpo no se endereza hacia el radial.
+	assert_float(pilot.global_transform.basis.y.dot(radial_up)).is_less(0.99)
+	# Con input de movimiento tiende a la base de la camara.
+	_fly(pilot, 90, {"move_vec": [0.0, -1.0]})
+	var body: Basis = pilot.global_transform.basis
+	var view: Basis = cam.global_transform.basis
+	assert_float(body.z.dot(view.z)).is_greater(0.95)
+	assert_float(body.y.dot(view.y)).is_greater(0.95)
+
+func test_reeling_in_never_lets_the_rope_stretch_in_the_rotating_frame() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	var pilot = wheel.pilot
+	var start := Vector3(4.0, -10.45, -29.5)
+	var anchor: Vector3 = wheel._anchors[3]
+	pilot.global_transform.origin = start
+	wheel.angular_velocity = Wheel.MAX_OMEGA
+	wheel.rotation_lever.is_active = true
+	pilot.get_spin_physics().spin_omega = Wheel.MAX_OMEGA
+	pilot.velocity = -Vector3(0.0, 0.0, Wheel.MAX_OMEGA).cross(start)
+	var rope = wheel._rope.get_rope()
+	rope.attach(anchor, start)
+	wheel._previous_grapple = true
+	var input := InputData.new()
+	input.from_dict({"rope_grapple": true, "reel_dir": -1.0})
+	var last_length: float = rope.get_rope_length()
+	var first_distance: float = pilot.global_transform.origin.distance_to(anchor)
+	for _i in range(240):
+		pilot.step(DT, input)
+		var length: float = rope.get_rope_length()
+		var distance: float = pilot.global_transform.origin.distance_to(anchor)
+		assert_float(length).is_less_equal(last_length)
+		assert_float(distance).is_less_equal(length + 0.15)
+		last_length = length
+	assert_float(pilot.global_transform.origin.distance_to(anchor)).is_less(first_distance)

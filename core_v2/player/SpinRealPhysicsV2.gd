@@ -106,6 +106,13 @@ func align_capsule_basis(current: Basis, up: Vector3, dt: float, radius: float =
 		axis = current.z if current.z.length_squared() > EPS else current.x
 		if axis.length_squared() <= EPS: axis = Vector3.RIGHT
 	return (Basis(axis.normalized(), angle) * current).orthonormalized()
+func _turn_toward(current: Basis, target: Basis, dt: float) -> Basis:
+	var q: Quat = Quat(current.orthonormalized())
+	var t: Quat = Quat(target.orthonormalized())
+	var angle: float = 2.0 * acos(clamp(abs(q.dot(t)), 0.0, 1.0))
+	if angle <= EPS:
+		return target.orthonormalized()
+	return Basis(q.slerp(t, min(1.0, spin_capsule_align_rate_rad_s * dt / angle))).orthonormalized()
 func ground_acceleration(position: Vector3, velocity: Vector3) -> Vector3:
 	return SpinFrameScript.a_centrif(position, spin_omega) \
 		+ SpinFrameScript.a_coriolis(velocity, spin_omega) * coriolis_ground_factor
@@ -187,6 +194,9 @@ func step(controller, dt: float, input, view: Basis = Basis.IDENTITY) -> void:
 			var omega_mid: float = 0.5 * (_previous_spin_omega + spin_omega)
 			controller.global_transform.basis = (Basis(Vector3.BACK, -omega_mid * dt) \
 				* controller.global_transform.basis).orthonormalized()
+			if input != null and (FlightControls.flight_direction(view, input).length_squared() > 0.0001 or input.thruster_boost):
+				# Con propulsores el cuerpo sigue la vista (como en zero-G), nunca el radial.
+				controller.global_transform.basis = _turn_toward(controller.global_transform.basis, view, dt)
 	else:
 		controller.global_transform.basis = align_capsule_basis(
 			controller.global_transform.basis, up, dt, SpinFrameScript.r_perp(position).length())

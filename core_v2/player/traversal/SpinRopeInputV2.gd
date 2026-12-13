@@ -127,6 +127,8 @@ func step(
 				var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
 				var extended: float = rope.get_rope_length() + speed * reel_scale * dt
 				rope.set_rope_length(min(extended, float(rope.max_len)))
+				_write_velocity(pilot, RopeScript.swing_velocity(position, _velocity_of(pilot),
+					rope.get_anchor(), rope.get_rope_length())["velocity"])
 				result["reeling"] = true
 				result["length"] = rope.get_rope_length()
 			else:
@@ -134,7 +136,10 @@ func step(
 				var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
 					rope.get_anchor(), rope.get_rope_length(), dt, reel_scale)
 				rope.set_rope_length(float(reeling["length"]))
-				_write_velocity(pilot, reeling["velocity"])
+				# Cuerda tensa: sin componente saliente aunque se este recogiendo (la
+				# centrifuga/Coriolis del marco rotante la estiraba al recoger).
+				_write_velocity(pilot, RopeScript.swing_velocity(position, reeling["velocity"],
+					rope.get_anchor(), rope.get_rope_length())["velocity"])
 				result["reeling"] = true
 				result["taut"] = bool(reeling["taut"])
 				result["length"] = rope.get_rope_length()
