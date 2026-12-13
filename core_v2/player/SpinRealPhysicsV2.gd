@@ -145,6 +145,11 @@ func tick_tumble_recovery(dt: float, controller) -> bool:
 		controller.end_ragdoll()
 	_was_grounded = true
 	return true
+# El driver puede vetar el contra-giro (p. ej. con gancho enganchado).
+func _inertial_view_allowed() -> bool:
+	if not is_instance_valid(spin_frame_driver) or not spin_frame_driver.has_method("allows_inertial_view"):
+		return false
+	return spin_frame_driver.allows_inertial_view()
 func update_flight_view(controller, view: Basis, dt: float, input) -> Basis:
 	var sensitivity: float = controller.mouse_sensitivity
 	var pitch_sign: float = -1.0 if controller.invert_mouse_y else 1.0
@@ -152,6 +157,10 @@ func update_flight_view(controller, view: Basis, dt: float, input) -> Basis:
 	var roll: float = FlightControls.flight_roll_delta(input, deg2rad(90.0), dt) if not grounded else 0.0
 	var next_view: Basis = FlightControls.rotate_view(view, -input.mouse_delta.x * sensitivity,
 		-input.mouse_delta.y * sensitivity * pitch_sign, roll)
+	if not grounded and _inertial_view_allowed():
+		# Libre: la camara queda fija en el espacio inercial (el marco rotante gira -omega).
+		var omega_mid: float = 0.5 * (_previous_spin_omega + spin_omega)
+		next_view = (Basis(Vector3.BACK, -omega_mid * dt) * next_view).orthonormalized()
 	if grounded:
 		# Level around the current line of sight so landing never redirects the view.
 		var target_up: Vector3 = _up.slide(next_view.z)

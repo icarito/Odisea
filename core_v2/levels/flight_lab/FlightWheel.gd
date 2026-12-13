@@ -8,6 +8,7 @@ const LeverScene = preload("res://core_v2/props/controls/LeverV2.tscn")
 const MAX_RPM := 8.0
 const RAMP_SECONDS := 12.0
 const MAX_OMEGA := MAX_RPM * TAU / 60.0
+const SKY_YAW_DEG := 136.0
 const SkyPath := "res://assets/hdris/_unused/ringed_gas_giant_planet.hdr"
 
 onready var pilot: KinematicBody = $Pilot
@@ -78,6 +79,9 @@ func advance_spin_frame(dt: float, frame) -> float:
 		_previous_grapple = frame.rope_grapple
 	return angular_velocity
 
+func allows_inertial_view() -> bool:
+	return not _rope.is_attached()
+
 func _process(_dt: float) -> void:
 	if _rope != null and _rope.is_attached():
 		_rope.get_rope()._update_visual(pilot.global_transform.origin)
@@ -104,7 +108,9 @@ func restore_snapshot(data: Dictionary) -> void:
 	_update_sky_angle()
 
 func _update_sky_angle() -> void:
-	$WorldEnvironment.environment.background_sky_rotation_degrees = Vector3(0.0, 136.0, -rad2deg(spin_angle))
+	# Giro alrededor del Z de la estacion: Basis(BACK) antes de la orientacion fija del cielo.
+	var sky := Basis(Vector3.BACK, -spin_angle) * Basis(Vector3(0.0, deg2rad(SKY_YAW_DEG), 0.0))
+	$WorldEnvironment.environment.background_sky_rotation_degrees = sky.get_euler() * (180.0 / PI)
 
 func _build_sky() -> void:
 	var environment := Environment.new()

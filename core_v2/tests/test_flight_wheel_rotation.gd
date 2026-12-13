@@ -142,3 +142,32 @@ func test_art_preserves_visible_gallery_surfaces_and_lever() -> void:
 	assert_int(surfaces["wall"]).is_equal(61)
 	assert_int(surfaces["mount"]).is_equal(1)
 	assert_int(wheel._anchors.size()).is_equal(4)
+
+func test_sky_spins_about_station_z_and_free_view_holds_inertial_direction() -> void:
+	var wheel = _wheel()
+	yield(get_tree(), "idle_frame")
+	wheel.spin_angle = 0.7
+	wheel._update_sky_angle()
+	var euler: Vector3 = wheel.get_node("WorldEnvironment").environment.background_sky_rotation_degrees * (PI / 180.0)
+	var sky := Basis(euler)
+	var expected := Basis(Vector3.BACK, -0.7) * Basis(Vector3(0.0, deg2rad(136.0), 0.0))
+	assert_vector3(sky.x).is_equal_approx(expected.x, TOL)
+	assert_vector3(sky.z).is_equal_approx(expected.z, TOL)
+
+	var pilot = wheel.pilot
+	var physics = pilot.get_spin_physics()
+	pilot.global_transform.origin = Vector3(4.0, 0.0, -20.0)
+	wheel.rotation_lever.interact()
+	_fly(pilot, 360)
+	var omega: float = wheel.angular_velocity
+	assert_float(omega).is_greater(0.0)
+	var forward_before: Vector3 = -pilot.camera_rig.global_transform.basis.z
+	var angle_before: float = wheel.spin_angle
+	_fly(pilot, 60)
+	var turned: float = wrapf(wheel.spin_angle - angle_before, -PI, PI)
+	# El rig contra-gira lo mismo que gira la estacion: direccion inercial constante.
+	var forward_after: Vector3 = -pilot.camera_rig.global_transform.basis.z
+	var inertial_before: Vector3 = Frame.to_inertial_position(forward_before, 1.0, angle_before)
+	var inertial_after: Vector3 = Frame.to_inertial_position(forward_after, 1.0, wheel.spin_angle)
+	assert_float(turned).is_greater(0.0)
+	assert_vector3(inertial_after).is_equal_approx(inertial_before, Vector3(0.01, 0.01, 0.01))
