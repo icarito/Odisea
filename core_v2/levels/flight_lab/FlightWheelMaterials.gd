@@ -89,9 +89,9 @@ static func build_palette() -> Dictionary:
 	pal["hazard"] = _make_hazard_material()
 	pal["chrome"] = _load_or_fallback(MAT_CHROME, Color(0.74, 0.78, 0.82), 0.88, 0.26)
 	pal["cable"] = _load_or_fallback(MAT_CABLE, Color(0.14, 0.16, 0.18), 0.22, 0.82)
-	pal["lamp"] = _make_emissive(Color(1.0, 0.92, 0.72), Color(1.0, 0.82, 0.46), 3.0)
-	pal["beacon"] = _make_emissive(Color(1.0, 0.34, 0.08), Color(1.0, 0.26, 0.04), 2.8)
-	pal["anchor_core"] = _make_emissive(Color(0.16, 0.99, 0.82), Color(0.12, 0.96, 0.78), 3.0)
+	pal["lamp"] = _make_emissive(Color(1.0, 0.92, 0.72), Color(1.0, 0.82, 0.46), 3.2)
+	pal["beacon"] = _make_emissive(Color(1.0, 0.34, 0.08), Color(1.0, 0.26, 0.04), 3.0)
+	pal["anchor_core"] = _make_emissive(Color(0.16, 0.99, 0.82), Color(0.12, 0.96, 0.78), 3.3)
 	return pal
 
 static func make_sector_plate_material(code: String) -> SpatialMaterial:
@@ -163,7 +163,6 @@ static func _make_grate_material() -> SpatialMaterial:
 	return mat
 
 static func _make_hazard_material() -> SpatialMaterial:
-	# Proporción ancha (384x64) para que en franjas ~6:1 las diagonales queden nítidas a 45°.
 	var w := 384
 	var h := 64
 	var img := Image.new()

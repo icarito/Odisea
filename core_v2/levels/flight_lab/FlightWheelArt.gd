@@ -1,17 +1,16 @@
 extends Spatial
 
-# Capa visual industrial separada para FlightWheel (astillero orbital de mantenimiento).
-# No toca colisiones, física, controles, cámara, spawn ni las posiciones de _anchors.
+# Capa visual industrial separada para la galería canónica de FlightWheel (SpinFrame).
+# Toma medidas exclusivamente del contrato FlightWheelGeometry (sin fallback R10/y2),
+# conserva TODAS las mallas funcionales visibles reestilizándolas en sitio, y no añade
+# giro propio ni altera colisiones, palanca, anclajes ni cielo Saturno HDR.
 
 const MaterialsScript = preload("res://core_v2/levels/flight_lab/FlightWheelMaterials.gd")
-
+const BuilderScript = preload("res://core_v2/levels/flight_lab/FlightWheelGalleryBuilder.gd")
 const Gallery = preload("res://core_v2/levels/flight_lab/FlightWheelGeometry.gd")
+
 const SECTOR_CODES := ["01", "02", "03", "04"]
 
-var _pal: Dictionary = {}
-var _acc: Dictionary = {}
-var _unit_box: CubeMesh
-var _unit_sphere: SphereMesh
 var _built := false
 
 func _ready() -> void:
@@ -24,46 +23,89 @@ func _build_art() -> void:
 	if host == null:
 		return
 	_built = true
-	_pal = MaterialsScript.build_palette()
-	_init_primitives()
 
-	_restyle_gallery(host.get_node("Wheel"))
+	var cfg := _read_gallery_layout(host)
+	var pal := MaterialsScript.build_palette()
+
+	var wheel := host.get_node_or_null("Wheel")
+	if wheel != null:
+		_restyle_gallery(wheel, cfg, pal)
 	_tune_environment(host)
-	_build_modular_ring()
-	_build_anchor_assemblies(host._anchors)
-	_commit_static_art()
-	_build_sector_plates()
-	_build_work_lights(host._anchors)
 
-func _init_primitives() -> void:
-	_unit_box = CubeMesh.new()
-	_unit_box.size = Vector3.ONE
-	_unit_sphere = SphereMesh.new()
-	_unit_sphere.radius = 0.5
-	_unit_sphere.height = 1.0
-	_unit_sphere.radial_segments = 16
-	_unit_sphere.rings = 10
+	var builder = BuilderScript.new(pal)
+	var merged: ArrayMesh = builder.build_all(cfg)
+	var mi := MeshInstance.new()
+	mi.name = "StaticWheelArt"
+	mi.mesh = merged
+	add_child(mi)
 
-# El revestimiento hereda el volumen del collider y deja visibles el suelo,
-# el techo, los mamparos y el montaje real de la palanca.
-func _restyle_gallery(wheel: Node) -> void:
-	var finish := {"floor": "hull_trim", "ceiling": "hull_painted", "wall": "hull_painted", "mount": "hull_ochre"}
+	_build_sector_plates(cfg)
+	_build_work_lights(cfg)
+
+func _read_gallery_layout(host: Node) -> Dictionary:
+	var wheel := host.get_node_or_null("Wheel")
+	var segments: int = int(wheel.SEGMENTS) if (wheel != null and "SEGMENTS" in wheel) else Gallery.SEGMENTS
+	var open_front: Array = []
+	for i in range(segments):
+		if wheel != null and wheel.has_method("is_front_open"):
+			if wheel.is_front_open(i):
+				open_front.append(i)
+		elif i >= 23 and i <= 25:
+			open_front.append(i)
+	return {
+		"center": wheel.CENTER if (wheel != null and "CENTER" in wheel) else Gallery.CENTER,
+		"floor_r": float(wheel.FLOOR_RADIUS) if (wheel != null and "FLOOR_RADIUS" in wheel) else Gallery.FLOOR_RADIUS,
+		"ceil_r": float(wheel.CEILING_RADIUS) if (wheel != null and "CEILING_RADIUS" in wheel) else Gallery.CEILING_RADIUS,
+		"half_depth": float(wheel.HALF_DEPTH) if (wheel != null and "HALF_DEPTH" in wheel) else Gallery.HALF_DEPTH,
+		"shell_t": float(wheel.SHELL_THICKNESS) if (wheel != null and "SHELL_THICKNESS" in wheel) else Gallery.SHELL_THICKNESS,
+		"segments": segments,
+		"lever_mount": wheel.LEVER_MOUNT if (wheel != null and "LEVER_MOUNT" in wheel) else Gallery.LEVER_MOUNT,
+		"open_front": open_front,
+		"anchors": host._anchors if "_anchors" in host else [],
+	}
+
+func _restyle_gallery(wheel: Node, cfg: Dictionary, pal: Dictionary) -> void:
+	# Reestiliza en sitio TODAS las mallas de Wheel sin ocultar ninguna malla funcional.
+	var finish := {
+		"floor": "hull_trim",
+		"ceiling": "hull_painted",
+		"wall": "hull_painted",
+		"mount": "steel_rib",
+	}
+	var center: Vector3 = cfg["center"]
+	var floor_r: float = cfg["floor_r"]
+	var mount: Vector3 = cfg["lever_mount"]
 	for child in wheel.get_children():
-		if not child is MeshInstance:
+		if not (child is MeshInstance):
 			continue
-		var mesh := child as MeshInstance
-		if mesh.has_meta("wheel_surface"):
-			mesh.material_override = _pal[finish[mesh.get_meta("wheel_surface")]]
-		elif mesh.mesh is SphereMesh:
-			mesh.visible = false
+		var mi := child as MeshInstance
+		if mi.has_meta("wheel_surface"):
+			var key: String = str(mi.get_meta("wheel_surface"))
+			if finish.has(key):
+				mi.material_override = pal[finish[key]]
+		elif mi.mesh is SphereMesh:
+			mi.material_override = pal["anchor_core"]
+		elif mi.mesh is CubeMesh:
+			var size: Vector3 = (mi.mesh as CubeMesh).size
+			var p: Vector3 = mi.translation
+			var radial_dist: float = Vector2(p.x - center.x, p.y - center.y).length()
+			if size.z < 0.12 and size.x < 0.8:
+				mi.material_override = pal["hull_ochre"]
+			elif abs(p.x - mount.x) < 0.35 and abs(p.z - mount.z) < 0.35 and p.y < mount.y:
+				mi.material_override = pal["steel_rib"]
+			elif radial_dist >= floor_r:
+				mi.material_override = pal["hull_trim"]
+			else:
+				mi.material_override = pal["hull_painted"]
 
 func _tune_environment(host: Node) -> void:
+	# Conserva intacto el cielo Saturno HDR y la rotación del fondo dirigida por FlightWheel.
 	var world_env := host.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if world_env == null or world_env.environment == null:
 		return
 	var env := world_env.environment
 	env.ambient_light_color = Color(0.60, 0.68, 0.80)
-	env.ambient_light_energy = 0.52
+	env.ambient_light_energy = 0.56
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.06
 	env.glow_enabled = true
@@ -71,110 +113,55 @@ func _tune_environment(host: Node) -> void:
 	env.glow_intensity = 0.36
 	env.glow_strength = 0.82
 	env.glow_bloom = 0.06
-	# Umbral alto para que el bloom realce solo focos y núcleos cian, sin cuadrar estrellas del HDRI.
-	env.glow_hdr_threshold = 1.95
+	env.glow_hdr_threshold = 2.45
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-func _add_mesh(mat_key: String, mesh: Mesh, xf: Transform) -> void:
-	if not _pal.has(mat_key):
-		return
-	if not _acc.has(mat_key):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_acc[mat_key] = st
-	(_acc[mat_key] as SurfaceTool).append_from(mesh, 0, xf)
-
-func _add_box(mat_key: String, frame: Transform, offset: Vector3, size: Vector3) -> void:
-	var local := Transform(Basis.IDENTITY.scaled(size), offset)
-	_add_mesh(mat_key, _unit_box, frame * local)
-
-func _segment_frame(radius: float, index: int) -> Transform:
-	var angle: float = TAU * float(index) / float(Gallery.SEGMENTS)
-	var radial := Vector3(cos(angle), sin(angle), 0.0)
-	var tangent := Vector3(-radial.y, radial.x, 0.0)
-	return Transform(Basis(tangent, -radial, Vector3.BACK), Gallery.CENTER + radial * radius)
-
-func _build_modular_ring() -> void:
-	var skin_radius: float = Gallery.FLOOR_RADIUS + Gallery.SHELL_THICKNESS
-	var wall_radius: float = (Gallery.FLOOR_RADIUS + Gallery.CEILING_RADIUS) * 0.5
-	var face: float = Gallery.HALF_DEPTH + Gallery.SHELL_THICKNESS * 0.5
-	for index in range(Gallery.SEGMENTS):
-		var shell := _segment_frame(skin_radius, index)
-		_add_box("steel_rib", shell, Vector3(0.0, -0.045, 0.0), Vector3(0.15, 0.11, 2.0 * Gallery.HALF_DEPTH))
-		for side in [-1.0, 1.0]:
-			_add_box("chrome", shell, Vector3(0.0, -0.05, side * (face - 0.08)), Vector3(2.40, 0.10, 0.11))
-		var wall := _segment_frame(wall_radius, index)
-		_add_box("hull_trim", wall, Vector3(0.0, 0.0, -face - 0.035), Vector3(1.92, 2.65, 0.08))
-		if Gallery.is_front_open(index):
-			continue
-		_add_box("hull_trim", wall, Vector3(0.0, 0.0, face + 0.035), Vector3(1.92, 2.65, 0.08))
-		if index % 4 == 0:
-			_add_box("hull_ochre", wall, Vector3(0.0, -0.73, face + 0.08), Vector3(1.68, 0.44, 0.06))
-		# Marcadores en los dos flancos del acceso, sobre los mamparos sólidos.
-		if Gallery.is_front_open(index - 1) or Gallery.is_front_open(index + 1):
-			_add_box("hazard", wall, Vector3(0.0, 0.0, face + 0.09), Vector3(0.48, 2.18, 0.05))
-			_add_box("lamp", wall, Vector3(0.0, 1.18, face + 0.09), Vector3(0.52, 0.12, 0.05))
-
-func _build_anchor_assemblies(anchors: Array) -> void:
-	for index in range(anchors.size()):
-		var anchor: Vector3 = anchors[index]
-		var frame := _segment_frame(0.0, index * 8)
-		var mount := Transform(frame.basis, anchor)
-		for side in [-1.0, 1.0]:
-			_add_box("chrome", mount, Vector3(0.0, side * 0.36, 0.0), Vector3(0.84, 0.08, 0.14))
-			_add_box("chrome", mount, Vector3(side * 0.39, 0.0, 0.0), Vector3(0.08, 0.74, 0.14))
-		_add_mesh("anchor_core", _unit_sphere, Transform(Basis.IDENTITY.scaled(Vector3.ONE * 0.64), anchor))
-
-func _commit_static_art() -> void:
-	if _acc.empty():
-		return
-	var merged := ArrayMesh.new()
-	var keys: Array = _acc.keys()
-	keys.sort()
-	for key in keys:
-		var st: SurfaceTool = _acc[key]
-		st.index()
-		st.commit(merged)
-		merged.surface_set_material(merged.get_surface_count() - 1, _pal[key])
-	_acc.clear()
-	var mi := MeshInstance.new()
-	mi.name = "StaticWheelArt"
-	mi.mesh = merged
-	add_child(mi)
-
-func _build_sector_plates() -> void:
+func _build_sector_plates(cfg: Dictionary) -> void:
 	var holder := Spatial.new()
 	holder.name = "SectorPlates"
 	add_child(holder)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.06, 0.76)
-	for k in range(4):
-		var frame := _segment_frame(Gallery.FLOOR_RADIUS - 0.62, k * 8)
-		var face: float = Gallery.HALF_DEPTH + Gallery.SHELL_THICKNESS * 0.5 + 0.14
-		var pos_front: Vector3 = frame.origin + Vector3.BACK * face
-		var pos_back: Vector3 = frame.origin - Vector3.BACK * face
-		if Gallery.is_front_open(k * 8):
-			# La placa 04 queda en el borde del suelo, por debajo de la abertura.
-			pos_front -= frame.basis.y * 0.75
-		var mat := MaterialsScript.make_sector_plate_material(SECTOR_CODES[k])
 
+	var center: Vector3 = cfg["center"]
+	var floor_r: float = cfg["floor_r"]
+	var ceil_r: float = cfg["ceil_r"]
+	var mid_r: float = (floor_r + ceil_r) * 0.5
+	var z_front: float = center.z + cfg["half_depth"] + cfg["shell_t"] * 0.5 + 0.08
+	var z_back: float = center.z - cfg["half_depth"] - cfg["shell_t"] * 0.5 - 0.08
+	var open_front: Array = cfg["open_front"]
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.04, 0.72)
+	var lintel_quad := QuadMesh.new()
+	lintel_quad.size = Vector2(1.12, 0.56)
+
+	for k in range(4):
+		var seg_index: int = k * (cfg["segments"] / 4)
+		var angle: float = TAU * float(seg_index) / float(cfg["segments"])
+		var radial := Vector3(cos(angle), sin(angle), 0.0)
+		var mat := MaterialsScript.make_sector_plate_material(SECTOR_CODES[k])
+		var is_open: bool = open_front.has(seg_index)
+
+		var front_r: float = (ceil_r - cfg["shell_t"] * 0.42) if is_open else (floor_r - 0.30)
+		var front_z: float = z_front + (0.06 if is_open else 0.02)
+		var front_pos := Vector3(center.x + radial.x * front_r, center.y + radial.y * front_r, front_z)
 		var front := MeshInstance.new()
 		front.name = "SectorFront_%s" % SECTOR_CODES[k]
-		front.mesh = quad
+		front.mesh = lintel_quad if is_open else quad
 		front.material_override = mat
-		front.transform = Transform(Basis.IDENTITY, pos_front)
+		front.transform = Transform(Basis.IDENTITY, front_pos)
 		front.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(front)
 
+		var back_pos := Vector3(center.x + radial.x * mid_r, center.y + radial.y * mid_r, z_back)
 		var back := MeshInstance.new()
 		back.name = "SectorBack_%s" % SECTOR_CODES[k]
 		back.mesh = quad
 		back.material_override = mat
-		back.transform = Transform(Basis(Vector3.UP, PI), pos_back)
+		back.transform = Transform(Basis(Vector3.UP, PI), back_pos)
 		back.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(back)
 
-func _build_work_lights(anchors: Array) -> void:
+func _build_work_lights(cfg: Dictionary) -> void:
 	var gate: Node = get_node_or_null("/root/GLES3VendorGate")
 	var low_tier: bool = gate != null and gate.has_method("is_low_tier") and bool(gate.is_low_tier())
 	if low_tier:
@@ -182,16 +169,36 @@ func _build_work_lights(anchors: Array) -> void:
 	var holder := Spatial.new()
 	holder.name = "WorkLights"
 	add_child(holder)
-	# 4 luces cálidas locales de obra (sin sombra) iluminando las bahías y el relieve metálico
-	for k in range(anchors.size()):
-		var frame := _segment_frame(0.0, k * 8)
-		var anchor_pos: Vector3 = anchors[k]
+
+	var center: Vector3 = cfg["center"]
+	var mid_r: float = (cfg["floor_r"] + cfg["ceil_r"]) * 0.5
+	var anchors: Array = cfg["anchors"]
+
+	# 4 luces cálidas exteriores en bahías cardinales (sin sombra)
+	for k in range(4):
+		var frame := BuilderScript.segment_frame(cfg, k * (cfg["segments"] / 4), mid_r)
+		var fallback: Vector3 = center + (-frame.basis.y) * mid_r + Vector3.BACK * (cfg["half_depth"] + 0.65)
+		var anchor_pos: Vector3 = anchors[k] if k < anchors.size() else fallback
 		var light := OmniLight.new()
 		light.name = "BayWorkLight_%02d" % (k + 1)
 		light.light_color = Color(1.0, 0.84, 0.58)
-		light.light_energy = 1.55
-		light.omni_range = 9.0
+		light.light_energy = 1.45
+		light.omni_range = 10.5
 		light.omni_attenuation = 1.35
 		light.shadow_enabled = false
-		light.translation = anchor_pos + Vector3.BACK * 1.45 + frame.basis.y * 0.55
+		light.translation = anchor_pos + Vector3.BACK * 1.45 + frame.basis.y * 0.45
 		holder.add_child(light)
+
+	# 4 luces interiores dentro de la galería caminable
+	for k in range(4):
+		var seg_idx: int = k * (cfg["segments"] / 4) + (cfg["segments"] / 8)
+		var frame := BuilderScript.segment_frame(cfg, seg_idx, mid_r)
+		var inner_light := OmniLight.new()
+		inner_light.name = "GalleryWorkLight_%02d" % (k + 1)
+		inner_light.light_color = Color(1.0, 0.88, 0.68)
+		inner_light.light_energy = 1.25
+		inner_light.omni_range = 11.5
+		inner_light.omni_attenuation = 1.25
+		inner_light.shadow_enabled = false
+		inner_light.translation = frame.origin + frame.basis.y * 0.65
+		holder.add_child(inner_light)
