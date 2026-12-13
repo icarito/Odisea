@@ -71,7 +71,16 @@ func test_w_moves_forward() -> void:
 	_release_all()
 	scene.free()
 
-func test_rope_reel_shortens_and_lengthens() -> void:
+func _wheel(button: int, pressed: bool) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.factor = 1.0
+	return ev
+
+# Rueda por el CAMINO REAL del handler `_input` (InputEventMouseButton de rueda), no
+# pasando `reel_dir` a mano: con la cuerda enganchada recoge/alarga y NO acumula zoom.
+func test_wheel_reels_rope_through_real_events() -> void:
 	var scene = _scene()
 	for _i in range(4):
 		yield(get_tree(), "physics_frame")
@@ -79,19 +88,34 @@ func test_rope_reel_shortens_and_lengthens() -> void:
 	for a in get_tree().get_nodes_in_group("shipyard_bolt"):
 		bolts.append((a as Spatial).global_transform.origin)
 	var bolt: Vector3 = bolts[0]
-	scene._place_pilot(bolt + Vector3(0, 0, 20), Vector3(0, 0, -1))
+	scene._place_pilot(bolt + Vector3(0, 0, 30), Vector3(0, 0, -1))
 	scene.fast_forward(1)
 	var aim: Vector3 = (bolt - scene.pilot.global_transform.origin).normalized()
-	var anchors: Array = scene.course.anchors()
-	var a1: Dictionary = scene.rope_input.step(scene.pilot, anchors, aim, true, DT)
-	assert_bool(a1.get("attached", false)).is_true()
+	# Enganchar y MANTENER el gancho (hold E).
+	Input.action_press("rope_grapple")
+	scene.rope_input.step(scene.pilot, scene.course.anchors(), aim, true, DT)
+	scene._rope_prev_pressed = true
+	assert_bool(scene.rope_input.is_attached()).is_true()
 	var len0: float = scene.rope_input.get_rope().get_rope_length()
-	scene.rope_input.step(scene.pilot, anchors, aim, true, DT, false, true, false, false, -1.0)
+	# Rueda ARRIBA (BUTTON_WHEEL_UP=4) x3 por el handler real: recoge.
+	for _i in range(3):
+		scene._input(_wheel(BUTTON_WHEEL_UP, true))
+		scene.tick(DT)
 	var len1: float = scene.rope_input.get_rope().get_rope_length()
-	assert_float(len1).override_failure_message("recoger debe acortar").is_less(len0)
-	scene.rope_input.step(scene.pilot, anchors, aim, true, DT, false, true, false, false, 1.0)
+	assert_float(len1).override_failure_message("rueda arriba debe recoger").is_less(len0)
+	# Rueda ABAJO (BUTTON_WHEEL_DOWN=5) x3: alarga.
+	for _i in range(3):
+		scene._input(_wheel(BUTTON_WHEEL_DOWN, true))
+		scene.tick(DT)
 	var len2: float = scene.rope_input.get_rope().get_rope_length()
-	assert_float(len2).override_failure_message("alargar debe alargar").is_greater(len1)
+	assert_float(len2).override_failure_message("rueda abajo debe alargar").is_greater(len1)
+	# NO zoom con cuerda enganchada: el handler consume el evento y deja zoom en cero.
+	var prov = scene.pilot.input_provider
+	if prov != null:
+		assert_float(float(prov.zoom_delta_accum)).override_failure_message(
+			"rueda con cuerda no debe zoomear").is_equal_approx(0.0, 0.001)
+	Input.action_release("rope_grapple")
+	scene._rope_prev_pressed = false
 	scene.free()
 
 func test_hint_hides_on_move() -> void:

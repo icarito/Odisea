@@ -38,9 +38,6 @@ const FIXED_DT := 1.0 / 60.0
 # boost ni Δv). Boost (Shift/Q/L2) añade un empuje fuerte que consume el Δv del traje; el
 # Δv se recupera al cruzar cada aro (refuerza el loop de la pista y nunca deja a Elías
 # varado: el empuje base no depende del Δv).
-const BASE_THRUST_ACCEL := 26.0      # m/s^2 de empuje base continuo (WASD)
-const TURBO_ACCEL := 55.0            # m/s^2 extra mientras se mantiene boost
-const TURBO_DV_DRAIN := 9.0          # m/s de Δv consumido por segundo de turbo
 const RESPAWN_COOLDOWN := 0.6      # segundos de invulnerabilidad post-respawn
 const HUD_INTERVAL := 0.1
 # Radio de la pista: salir de acá es KillZone (respawn). El greybox mide ~410 m.
@@ -83,6 +80,7 @@ var _saved_race_touch := false
 var _hud_accum := 0.0
 var _hazard_states: Dictionary = {}
 var _rope_prev_pressed := false
+var _reel_notch := 0.0
 var _records = null
 var _suit = null
 var _record_submitted := false
@@ -209,15 +207,6 @@ func _apply_flight_input(_dt: float, input: InputDataV2) -> void:
 	if input != null:
 		input.interact = false
 		input.interact_held = false
-
-# Recarga del Δv del turbo al cruzar un aro: el loop de la pista repone el impulso y
-# garantiza que nunca se quede sin forma de acelerar (el empuje base igual no se agota).
-func _refill_turbo_at_ring() -> void:
-	# ZERO_G no usa el Δv del propulsor de SPIN_REAL; se conserva el hook por compatibilidad
-	# con tests/determinismo (no-op si no hay spin physics).
-	var physics = pilot.get_spin_physics() if pilot != null and pilot.has_method("get_spin_physics") else null
-	if physics != null:
-		physics.spin_thruster_dv_remaining = physics.spin_thruster_dv_max
 
 func apply_push(accel: Vector3) -> void:
 	if _suit == null or accel.length_squared() <= 0.0:
@@ -406,7 +395,7 @@ func tick(dt: float) -> void:
 	# 1) Input → cuerda y propulsor escriben solo velocidad; el pilot integra en su paso.
 	var anchors: Array = course.anchors()
 	var aim: Vector3 = _rope_aim_dir()
-	var reel_dir: float = _rope_reel_dir()
+	var reel_dir: float = _consume_rope_reel_dir()
 	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
 	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
 	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
@@ -426,11 +415,8 @@ func tick(dt: float) -> void:
 	# 2) Aros: avance en orden; pasar el último cierra la carrera.
 	var pos: Vector3 = pilot.global_transform.origin
 	if not race.finished:
-		var before_ring: int = ring_index
 		race.observe_rings(pos, pilot.global_transform.basis, dt)
 		ring_index = int(race.last_ring_index)
-		if ring_index > before_ring:
-			_refill_turbo_at_ring()
 		if race.finished:
 			_on_race_finished()
 	# 3) Peligros cíclicos (función de t_sim) y respawn al tocar plasma o salir de la pista.
@@ -457,6 +443,26 @@ func tick(dt: float) -> void:
 		_hud_accum = 0.0
 		hud.refresh(_hud_data())
 	_poll_restart()
+
+func _input(event: InputEvent) -> void:
+	# Rueda CON cuerda enganchada = reel (y sin zoom): se consume el evento antes de que
+	# PlayerControllerV2._input lo convierta en zoom. Sin cuerda, la rueda queda para zoom.
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	if not rope_input.is_attached():
+		return
+	if InputMap.has_action("rope_reel_in") and event.is_action("rope_reel_in"):
+		_reel_notch -= 1.0
+		get_tree().set_input_as_handled()
+	elif InputMap.has_action("rope_reel_out") and event.is_action("rope_reel_out"):
+		_reel_notch += 1.0
+		get_tree().set_input_as_handled()
+	else:
+		return
+	# Cinturón y tiradores: aunque el evento llegue al pilot, se descarta cualquier zoom
+	# acumulado por estas ruedas mientras la cuerda esté enganchada.
+	if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null:
+		pilot.input_provider.zoom_delta_accum = 0.0
 
 func _physics_process(dt: float) -> void:
 	tick(dt)
@@ -562,13 +568,13 @@ func _read_input():
 
 # Dirección de recogida de cuerda: rueda arriba (rope_reel_in) recoge, abajo
 # (rope_reel_out) alarga. +1 = alargar, -1 = recoger, 0 = nada.
-func _rope_reel_dir() -> float:
-	var out := 0.0
-	if InputMap.has_action("rope_reel_in") and Input.is_action_pressed("rope_reel_in"):
-		out -= 1.0
-	if InputMap.has_action("rope_reel_out") and Input.is_action_pressed("rope_reel_out"):
-		out += 1.0
-	return out
+# Recogida/alarga de cuerda por rueda. En Godot 3 la rueda llega como press+release en el
+# mismo flush, así que `Input.is_action_pressed` es false en el tick: se acumulan los
+# "notches" desde eventos (`_input`) y se consumen aquí. -1 = recoger, +1 = alargar, 0 = nada.
+func _consume_rope_reel_dir() -> float:
+	var out: float = _reel_notch
+	_reel_notch = 0.0
+	return clamp(out, -3.0, 3.0)
 
 # Rayo CENTRAL de la cámara (1:1 con el crosshair), como en Ark Run: el anclaje elegido
 # es el que señala la mirilla. Sin cámara, el forward del pilot.

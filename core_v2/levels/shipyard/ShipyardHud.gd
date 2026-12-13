@@ -26,8 +26,8 @@ func _ready() -> void:
 	_timer = _make_label(column, "Timer", 26)
 	_rings = _make_label(column, "Rings", 20)
 	_status = _make_label(column, "Status", 18)
-	# Glifos mínimos de control (sin frases): WASD mover · Shift turbo · E/clic derecho
-	# cuerda · rueda recoger/alargar. Se ocultan al primer movimiento o a los ~6 s.
+	# Glifos mínimos de control (sin frases), mapeo ZeroG original. Se ocultan al primer
+	# movimiento o a los ~6 s.
 	_hints = Label.new()
 	_hints.name = "Hints"
 	var font := DynamicFont.new()
@@ -36,10 +36,18 @@ func _ready() -> void:
 	_hints.add_font_override("font", font)
 	_hints.add_color_override("font_color", Color(0.7, 0.85, 0.95, 0.9))
 	_hints.add_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	# Sin punto suelto al final; texto limpio.
 	_hints.text = "WASD · Mouse · J/K · Space/Ctrl · E"
+	# Anclado ABAJO-IZQUIERDA por anchors (sigue el alto real del viewport al redimensionar,
+	# no un margin_top calculado una sola vez).
+	_hints.anchor_left = 0.0
+	_hints.anchor_right = 0.0
+	_hints.anchor_top = 1.0
+	_hints.anchor_bottom = 1.0
 	_hints.margin_left = 20
-	# Relativo al alto real del viewport (puede ser 360 en handheld), no un y fijo.
-	_hints.margin_top = get_viewport().size.y - 60
+	_hints.margin_right = 1200
+	_hints.margin_top = -50
+	_hints.margin_bottom = -24
 	add_child(_hints)
 
 func _make_label(parent: Control, node_name: String, size: int) -> Label:
@@ -79,8 +87,8 @@ func refresh(data: Dictionary) -> void:
 	# previo al fuego lo da el propio plasma (shell pulsante) en el mundo; el HUD refleja
 	# el estado real del ciclo.
 	var firing: bool = String(data.get("hazard_state", "vent")) == "fire"
-	_status.text = "PLASMA: %s   ·  Dv %d%%" % ["ROJO" if firing else "ámbar",
-		int(round(float(data.get("dv_ratio", 0.0)) * 100.0))]
+	# Sin turbo/Δv en la pista (vuelo ZeroG original): sólo el estado del plasma.
+	_status.text = "PLASMA: %s" % ["ROJO" if firing else "ámbar"]
 	_status.add_color_override("font_color",
 		Color(1.0, 0.35, 0.2) if firing else Color(1.0, 0.68, 0.2))
 
