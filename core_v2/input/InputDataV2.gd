@@ -21,6 +21,13 @@ var tool_fire_secondary := false
 var cargol_ability := false
 var mouse_delta := Vector2()
 var zoom_delta := 0.0
+# FD-326: recogida/alarga de cuerda por rueda (-N recoger, +N alargar). Grabado en
+# InputDataV2 para que el replay/ghost reproduzca el reel (afecta longitud de cuerda).
+var reel_dir := 0.0
+# FD-326: enganche de cuerda (hold) y flanco, grabados para que el replay con cuerda no
+# diverja. `rope_grapple` = mantener presionado; `rope_grapple_pressed` = flanco del tick.
+var rope_grapple := false
+var rope_grapple_pressed := false
 var fov_override := -1.0 # -1 means no override
 var hardware_mouse_active := false # True when real mouse hardware contributed to mouse_delta
 # True cuando move_vec viene de un STICK —fisico o el joystick virtual de touch— y no de
@@ -52,6 +59,9 @@ func to_dict() -> Dictionary:
 		"move_vec": [_canonical_float(move_vec.x), _canonical_float(move_vec.y)],
 		"mouse_delta": [_canonical_float(mouse_delta.x), _canonical_float(mouse_delta.y)],
 		"zoom_delta": _canonical_float(zoom_delta),
+		"reel_dir": _canonical_float(reel_dir),
+		"rope_grapple": rope_grapple,
+		"rope_grapple_pressed": rope_grapple_pressed,
 		"fov_override": _canonical_float(fov_override),
 		"jump": jump,
 		"sprint": sprint,
@@ -82,6 +92,12 @@ func is_equal_to(other) -> bool:
 	if not is_equal_approx(mouse_delta.x, other.mouse_delta.x) or not is_equal_approx(mouse_delta.y, other.mouse_delta.y):
 		return false
 	if not is_equal_approx(zoom_delta, other.zoom_delta):
+		return false
+	if not is_equal_approx(reel_dir, other.reel_dir):
+		return false
+	if rope_grapple != other.rope_grapple:
+		return false
+	if rope_grapple_pressed != other.rope_grapple_pressed:
 		return false
 	if not is_equal_approx(fov_override, other.fov_override):
 		return false
@@ -131,6 +147,12 @@ func from_dict(d: Dictionary) -> void:
 		mouse_delta = Vector2(d["mouse_delta"][0], d["mouse_delta"][1])
 	if d.has("zoom_delta"):
 		zoom_delta = d["zoom_delta"]
+	if d.has("reel_dir"):
+		reel_dir = d["reel_dir"]
+	if d.has("rope_grapple"):
+		rope_grapple = d["rope_grapple"]
+	if d.has("rope_grapple_pressed"):
+		rope_grapple_pressed = d["rope_grapple_pressed"]
 	if d.has("fov_override"):
 		fov_override = d["fov_override"]
 	if d.has("jump"):

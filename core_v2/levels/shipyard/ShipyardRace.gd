@@ -80,7 +80,6 @@ var _saved_race_touch := false
 var _hud_accum := 0.0
 var _hazard_states: Dictionary = {}
 var _rope_prev_pressed := false
-var _reel_notch := 0.0
 var _records = null
 var _suit = null
 var _record_submitted := false
@@ -395,12 +394,15 @@ func tick(dt: float) -> void:
 	# 1) Input → cuerda y propulsor escriben solo velocidad; el pilot integra en su paso.
 	var anchors: Array = course.anchors()
 	var aim: Vector3 = _rope_aim_dir()
-	var reel_dir: float = _consume_rope_reel_dir()
+	var reel_dir: float = clamp(float(input.reel_dir), -3.0, 3.0)
 	# En ZERO_G Espacio = subir (mapeo original), así que NO se usa para soltar la cuerda:
 	# soltar el gancho (E/clic derecho/RT) ya la suelta. jump_pressed = false.
-	rope_input.step(pilot, anchors, aim, Input.is_action_pressed("rope_grapple"), dt,
+	# Gancho grabado (InputDataV2.rope_grapple): un replay con cuerda lo reproduce en vez de
+	# leer Input en vivo, así no diverge.
+	var grappled: bool = bool(input.rope_grapple)
+	rope_input.step(pilot, anchors, aim, grappled, dt,
 		false, _rope_prev_pressed, false, rope_input.touch_toggle_mode, reel_dir)
-	_rope_prev_pressed = Input.is_action_pressed("rope_grapple")
+	_rope_prev_pressed = grappled
 	# Resaltar el perno objetivo mientras no hay cuerda enganchada.
 	if rope_input.is_attached():
 		course.hide_bolt_target()
@@ -444,25 +446,34 @@ func tick(dt: float) -> void:
 		hud.refresh(_hud_data())
 	_poll_restart()
 
+# Rueda CON cuerda enganchada = reel (grabado en InputDataV2.reel_dir vía el proveedor), y
+# NO zoom. Corre en el nodo raíz (ShipyardRace). En Godot 3 el _input de un nodo hijo puede
+# ejecutarse antes que el del padre; lo que garantiza "sin zoom" NO es el orden, sino que
+# aquí se deja zoom_delta_accum en 0 y se marca el evento como handled (así el
+# PlayerControllerV2 del Pilot no lo convierte en zoom). Sin cuerda, la rueda queda para zoom.
+# Rueda CON cuerda enganchada = reel (y sin zoom). OJO con el orden: en Godot 3 el _input de
+# un nodo hijo (el Pilot) puede ejecutarse ANTES que el de este nodo raíz; NO se asume
+# "consumir antes". Lo que evita el zoom es dejar zoom_delta_accum = 0 y marcar el evento
+# handled: aunque el Pilot ya haya acumulado zoom, este handler lo descarta en el mismo frame.
+# La rueda NO marca el dispositivo (no debe pasar al jugador a touch). Sin cuerda, zoom.
 func _input(event: InputEvent) -> void:
-	# Rueda CON cuerda enganchada = reel (y sin zoom): se consume el evento antes de que
-	# PlayerControllerV2._input lo convierta en zoom. Sin cuerda, la rueda queda para zoom.
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	if not rope_input.is_attached():
 		return
+	var provider = pilot.input_provider if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null else null
 	if InputMap.has_action("rope_reel_in") and event.is_action("rope_reel_in"):
-		_reel_notch -= 1.0
+		if provider != null and provider.has_method("add_rope_reel"):
+			provider.add_rope_reel(-1.0)
 		get_tree().set_input_as_handled()
 	elif InputMap.has_action("rope_reel_out") and event.is_action("rope_reel_out"):
-		_reel_notch += 1.0
+		if provider != null and provider.has_method("add_rope_reel"):
+			provider.add_rope_reel(1.0)
 		get_tree().set_input_as_handled()
 	else:
 		return
-	# Cinturón y tiradores: aunque el evento llegue al pilot, se descarta cualquier zoom
-	# acumulado por estas ruedas mientras la cuerda esté enganchada.
-	if pilot != null and is_instance_valid(pilot) and pilot.get("input_provider") != null:
-		pilot.input_provider.zoom_delta_accum = 0.0
+	if provider != null:
+		provider.zoom_delta_accum = 0.0
 
 func _physics_process(dt: float) -> void:
 	tick(dt)
@@ -568,14 +579,6 @@ func _read_input():
 
 # Dirección de recogida de cuerda: rueda arriba (rope_reel_in) recoge, abajo
 # (rope_reel_out) alarga. +1 = alargar, -1 = recoger, 0 = nada.
-# Recogida/alarga de cuerda por rueda. En Godot 3 la rueda llega como press+release en el
-# mismo flush, así que `Input.is_action_pressed` es false en el tick: se acumulan los
-# "notches" desde eventos (`_input`) y se consumen aquí. -1 = recoger, +1 = alargar, 0 = nada.
-func _consume_rope_reel_dir() -> float:
-	var out: float = _reel_notch
-	_reel_notch = 0.0
-	return clamp(out, -3.0, 3.0)
-
 # Rayo CENTRAL de la cámara (1:1 con el crosshair), como en Ark Run: el anclaje elegido
 # es el que señala la mirilla. Sin cámara, el forward del pilot.
 func _rope_aim_dir() -> Vector3:
