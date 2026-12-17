@@ -88,9 +88,9 @@ func advance_spin_frame(dt: float, frame) -> float:
 	return angular_velocity
 
 # Registro por tick para diagnosticar en vivo (solo en la escena principal, no en tests).
-# Una linea por tick en /tmp/odisea_wheel_trace.log; ODISEA_WHEEL_TRACE=0 lo apaga.
+# Apagado por defecto: requiere ODISEA_WHEEL_TRACE=1; escribe una linea por tick en /tmp.
 func _open_trace() -> void:
-	if OS.get_environment("ODISEA_WHEEL_TRACE") == "0" or get_tree().current_scene != self:
+	if OS.get_environment("ODISEA_WHEEL_TRACE") != "1" or get_tree().current_scene != self:
 		return
 	# Un archivo por lanzamiento (pid + epoch) para no pisar sesiones anteriores.
 	var path := "/tmp/odisea_wheel_trace_%d_%d.log" % [OS.get_process_id(), OS.get_unix_time()]
