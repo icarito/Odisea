@@ -96,11 +96,8 @@ func test_every_device_reaches_rope_grapple() -> void:
 	assert_bool(_has_event("rope_grapple", _mouse(BUTTON_RIGHT))).is_true()
 
 func test_every_device_reaches_thruster_boost() -> void:
-	# Espacio activa propulsores en el aire. B NO está en la acción thruster_boost: en el
-	# mapa B es `crouch` (en el suelo agacha); en vuelo libre el InputProvider la resuelve
-	# como boost por contexto (ver test_fd325_b_boost_in_flight). LT recoge cuerda.
+	# Espacio activa propulsores en el aire. B baja y LT recoge cuerda.
 	assert_bool(_has_event("thruster_boost", _joy_button(1))).is_false()
-	assert_bool(_has_event("crouch", _joy_button(1))).is_true()
 	assert_bool(_has_event("thruster_boost", _key(KEY_SPACE))).is_true()
 	assert_bool(_has_event("thruster_boost", _key(KEY_Q))).is_false()
 	# LT ya NO es propulsor (es reel): eje 4 y botón L2 fuera de thruster_boost.

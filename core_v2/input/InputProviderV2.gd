@@ -156,51 +156,6 @@ func _left_trigger_axis() -> float:
 			Input.is_joy_button_pressed(d, JOY_L2)))
 	return value
 
-# FD-325: B (btn 1) = propulsor EN VUELO; en el suelo/contacto sigue siendo crouch. El
-# InputMap no se duplica: B sigue mapeado solo a `crouch` y el contexto de vuelo se
-# resuelve aquí. Teclado sin cambios (Espacio = boost; C = crouch). Sólo la tecla cruda
-# del gamepad (no un `Input.action_press("crouch")` de touch/tests) se convierte.
-func _resolve_flight_b_button(d: InputDataV2) -> void:
-	if not d.crouch or d.thruster_boost:
-		return
-	if not _gamepad_b_pressed() or not _in_flight_context():
-		return
-	d.crouch = false
-	d.thruster_boost = true
-
-func _gamepad_b_pressed() -> bool:
-	for device in Input.get_connected_joypads():
-		if Input.is_joy_button_pressed(device, JOY_BUTTON_1):
-			return true
-	return false
-
-# Vuelo libre = zero-G (cualquier tick) o SPIN_REAL con controles de vuelo y sin contacto
-# con la rueda. En suelo el jugador resuelve `_floor_contact()` (is_on_floor() fuera de la rueda).
-func _in_flight_context() -> bool:
-	var loop = Engine.get_main_loop()
-	if loop == null or not (loop is SceneTree):
-		return false
-	for p in (loop as SceneTree).get_nodes_in_group("player"):
-		if not is_instance_valid(p):
-			continue
-		if _player_in_flight(p):
-			return true
-	return false
-
-func _player_in_flight(p) -> bool:
-	var cm = p.get("_cm_cache")
-	if cm == null or not is_instance_valid(cm):
-		cm = p.get_node_or_null("ControllerManager")
-	if cm != null and int(cm.get("current_mode")) == int(cm.Mode.ZERO_GRAVITY):
-		return true
-	if p.has_method("is_spin_real_active") and bool(p.call("is_spin_real_active")):
-		var physics = p.get("spin_real_physics")
-		if physics != null and is_instance_valid(physics) \
-				and bool(physics.get("flight_controls_enabled")) \
-				and p.has_method("_floor_contact"):
-			return not bool(p.call("_floor_contact"))
-	return false
-
 func _init() -> void:
 	pass
 
@@ -634,7 +589,6 @@ func _read_live_input() -> InputDataV2:
 		d.sprint = _action_pressed("run")
 		d.thruster_boost = _action_pressed("thruster_boost")
 		d.crouch = _action_pressed("crouch")
-		_resolve_flight_b_button(d)
 		d.interact = _action_just_pressed("interact")
 		d.interact_held = _action_pressed("interact")
 		d.focus = _action_just_pressed("focus")
