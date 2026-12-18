@@ -14,8 +14,8 @@ var mouse_delta_accum := Vector2()
 # grabado en el stream (y el replay lo reproduzca).
 var hud_widget_activate_slot := -1
 var zoom_delta_accum := 0.0
-# FD-325 B: acumulador de reel de la cuerda. La rueda del mouse (y el LT analógico, vía
-# add_rope_reel) suman aquí; get_input() lo vuelca en InputDataV2.reel_dir en LIVE y lo limpia.
+# FD-325 B: acumulador de reel de la rueda. get_input() lo combina con LT y el botón
+# táctil RETRAER en InputDataV2.reel_dir en LIVE y lo limpia.
 # En REPLAY se reproduce del stream grabado. Vive en el provider (no en la escena) para que el
 # reel deje de ir por fuera del grabado y el replay/fantasma lo reproduzcan.
 var reel_delta_accum := 0.0
@@ -93,6 +93,7 @@ var handheld_axis_profile := "none"
 # SuitOS.triggers_reserved_for_gameplay (default true) para apagarlo si un nivel lo necesita.
 # Slots 1-based cuyo hombro es un gatillo: slot_2 = L2, slot_4 = R2.
 const HUD_TRIGGER_SLOTS := [2, 4]
+const ROPE_REEL_TOUCH := "rope_reel_touch"
 
 # FD-325: ultimo dispositivo que entrego input vivo. Solo presentacion (badge de anclaje,
 # prompts de UI); no viaja en InputDataV2 ni en el replay.
@@ -144,10 +145,16 @@ static func reel_trigger_strength(axis_value: float, digital_pressed: bool) -> f
 
 func _left_trigger_axis() -> float:
 	var device := _primary_joy()
-	if device < 0:
-		return 0.0
-	return reel_trigger_strength(Input.get_joy_axis(device, JOY_ANALOG_L2),
-		Input.is_joy_button_pressed(device, JOY_L2))
+	if device >= 0:
+		return reel_trigger_strength(Input.get_joy_axis(device, JOY_ANALOG_L2),
+			Input.is_joy_button_pressed(device, JOY_L2))
+	# Sin mando primario elegido todavia: cualquier mando conectado puede recoger cuerda.
+	# JOY_ANALOG_L2 = LT; botón 6 = L2 digital. El botón no pisa un eje analógico activo.
+	var value: float = 0.0
+	for d in Input.get_connected_joypads():
+		value = max(value, reel_trigger_strength(Input.get_joy_axis(d, JOY_ANALOG_L2),
+			Input.is_joy_button_pressed(d, JOY_L2)))
+	return value
 
 func _init() -> void:
 	pass
@@ -727,6 +734,8 @@ func _read_live_input() -> InputDataV2:
 		# decide si aplica el reel (sólo con cuerda enganchada); sin cuerda se ignora.
 		# LT = recoger (−), rueda arriba = recoger (−), rueda abajo = alargar (+).
 		d.reel_dir = reel_delta_accum - _left_trigger_axis()
+		if touch_action_is_explicit(ROPE_REEL_TOUCH) and _action_pressed(ROPE_REEL_TOUCH):
+			d.reel_dir -= 1.0
 
 	# Limpiamos los acumuladores real aquí SIEMPRE para evitar fugas si se re-activa
 	mouse_delta_accum = Vector2()

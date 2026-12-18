@@ -4,7 +4,7 @@ extends Control
 # via set_spin_controls_active(). Arranca oculto: solo aparece en escenas que lo piden (ArkRun /
 # SpinLab), sin ensuciar Dome_Intro ni RingHub.
 #
-# Cada boton espeja un input de gamepad: IMPULSO = LT (thruster_boost), CUERDA = RT
+# Cada boton espeja un input de gamepad: IMPULSO = B (thruster_boost), CUERDA = RT
 # (rope_grapple), AUTONAV = nav_assist. En touch enganchar/soltar la cuerda vive en el MISMO
 # boton (toque para enganchar, toque o salto para soltar): nunca hay dos dedos peleando.
 #
@@ -36,6 +36,7 @@ const DIM := Color(0.55, 0.6, 0.65, 0.55) # sin anclaje
 
 var _active := false
 var _rope_attached := false
+var _dedicated_reel := false
 var _anchor_in_range := false
 var _anchor_range_m := -1.0
 var _dv_ratio := 0.0
@@ -72,6 +73,10 @@ func set_spin_controls_active(active: bool, layout: String = "") -> void:
 	if layout != "":
 		_race_layout = layout == "race_touch"
 	_active = active
+	if not active:
+		if _dedicated_reel and _thruster_btn != null:
+			_thruster_btn.cancel_touch()
+		_dedicated_reel = false
 	visible = active
 	# TouchActionButton._input mira SU propio `visible` (no el de los ancestros): un boton oculto
 	# por el padre igual se quedaria toques ajenos, asi que cada uno se oculta/muestra explicito.
@@ -105,6 +110,8 @@ func _all_buttons() -> Array:
 
 # data: rope_attached, anchor_in_range, anchor_range_m, dv_ratio. Acepta claves parciales.
 func update_spin_touch_state(data: Dictionary) -> void:
+	if data.has("dedicated_reel"):
+		_dedicated_reel = bool(data["dedicated_reel"])
 	if data.has("rope_attached"):
 		_rope_attached = bool(data["rope_attached"])
 	if data.has("anchor_in_range"):
@@ -285,7 +292,14 @@ func _viewport_size() -> Vector2:
 func _sync_labels() -> void:
 	if _thruster_btn == null:
 		return
-	_thruster_btn.text = "RETRAER" if _rope_attached else ("PROPULSO" if _race_layout else "IMPULSO")
+	# Cada toque conserva la acción que inició. Para recoger después de enganchar
+	# con IMPULSO ya sostenido, hay que soltar y tocar RETRAER.
+	if not _thruster_btn.is_touch_held():
+		_thruster_btn.action_name = InputProviderV2.ROPE_REEL_TOUCH \
+			if _dedicated_reel and _rope_attached else ACTION_THRUSTER
+	var reels: bool = _rope_attached and (not _dedicated_reel \
+		or _thruster_btn.action_name == InputProviderV2.ROPE_REEL_TOUCH)
+	_thruster_btn.text = "RETRAER" if reels else ("PROPULSO" if _race_layout else "IMPULSO")
 	_tint(_thruster_btn, GOLD if _rope_attached else CIAN)
 	if _rope_attached:
 		_rope_btn.text = "SOLTAR"

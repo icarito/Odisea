@@ -107,8 +107,7 @@ func _input(event: InputEvent) -> void:
 					_press()
 				get_tree().set_input_as_handled()
 		elif event.index == _touch_index:
-			_release()
-			_touch_index = -1
+			cancel_touch()
 			get_tree().set_input_as_handled()
 	
 	elif event is InputEventScreenDrag:
@@ -117,8 +116,15 @@ func _input(event: InputEvent) -> void:
 				drag_vector = event.position - _press_position
 				return
 			if not UIScaleCompensator.point_in_control(self, event.position):
-				_release()
-				_touch_index = -1
+				cancel_touch()
+
+func is_touch_held() -> bool:
+	return _touch_index != -1
+
+func cancel_touch() -> void:
+	if is_touch_held():
+		_release()
+		_touch_index = -1
 
 func _press() -> void:
 	pressed = true

@@ -128,6 +128,30 @@ func advance_play_loop(dt: float) -> void:
 func is_live_loop_running() -> bool:
 	return loop != null and is_instance_valid(loop) and loop.is_physics_processing()
 
+# En Ark Run, la rueda con cuerda enganchada se graba como reel. El piloto puede
+# haber acumulado el mismo notch como zoom si su _input corrió primero.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	if slice == null or not slice.is_physics_processing() or slice.rope_input == null \
+			or not slice.rope_input.is_attached():
+		return
+	var provider = slice.pilot.input_provider
+	if provider == null or provider.mode != InputProviderV2.Mode.LIVE or not provider.hardware_input_enabled:
+		return
+	if event.is_action_pressed("rope_reel_in"):
+		provider.add_rope_reel(-1.0)
+	elif event.is_action_pressed("rope_reel_out"):
+		provider.add_rope_reel(1.0)
+	else:
+		return
+	# El InputMap ya vio el evento antes de _input, aun si se marca handled.
+	for action in ["zoom_in", "zoom_out"]:
+		if event.is_action_pressed(action):
+			Input.action_release(action)
+	provider.zoom_delta_accum = 0.0
+	get_tree().set_input_as_handled()
+
 func restart_run() -> void:
 	if loop != null:
 		loop.restart_run()

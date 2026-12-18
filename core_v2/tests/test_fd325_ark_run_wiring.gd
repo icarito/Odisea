@@ -130,20 +130,12 @@ func test_quick_slots_l1_r1_published_and_triggers_free() -> void:
 # FD-325 polish (playtest): el tick real del loop debe enganchar la cuerda con
 # `rope_grapple`. El `_physics_process` del rope input está apagado y antes del fix
 # `ArkRunControlsFeedback.tick` no llamaba a `rope_input.step`: la cuerda nunca enganchaba.
-func test_rope_grapple_attaches_and_thruster_reels_through_live_loop() -> void:
+func test_rope_grapple_and_wheel_reel_through_live_loop() -> void:
 	var slice = _instantiate_slice()
+	slice.set_physics_process(true)
 	var wiring = slice.get_node("ArkRunWiring")
-	# Aim forzado a la mirada del pilot (sin cámara de testport) y anclaje exacto sobre ese
-	# rayo: el punto bajo prueba es que el loop llame a step() y enganche, no la geometría.
-	var origin: Vector3 = slice.pilot.global_transform.origin
-	var aim: Vector3 = -slice.pilot.global_transform.basis.z.normalized()
-	var anchor: Vector3 = origin + aim * 20.0
-	wiring.anchors = [anchor]
-	slice.rope_input.set_anchors(wiring.anchors)
-	wiring.feedback.loop = null # fuerza fallback al forward del pilot en aim_dir()
+	_place_anchor_in_aim(slice, wiring)
 	assert_bool(slice.rope_input.is_attached()).is_false()
-	var _sp = get_tree().root.get_world().direct_space_state
-	var _hit: Dictionary = _sp.intersect_ray(origin, anchor, [slice.pilot], 0x7FFFFFFF, true, false)
 
 	# Tick de gameplay con la cuerda sostenida: queda enganchada sin llamar a step a mano.
 	var provider = _provider(slice)
@@ -152,18 +144,24 @@ func test_rope_grapple_attaches_and_thruster_reels_through_live_loop() -> void:
 	assert_bool(slice.rope_input.is_attached()).is_true()
 	assert_str(wiring.feedback.rope_state).is_equal("ATTACHED")
 
-	# FD-325 B: el reel viene del gatillo LT / rueda, vía InputDataV2.reel_dir (provider.
-	# add_rope_reel = notch de rueda/LT). `thruster_boost` ya NO recoge (es el propulsor B).
-	# El pilot está congelado en el test, así que se fuerza la lectura del frame (= step real).
+	# La rueda pasa por el SceneTree y el proveedor real, incluso con el piloto congelado.
 	var length_before: float = float(slice.rope_input.get_rope().get_rope_length())
-	if provider != null:
-		provider.add_rope_reel(-1.0)
-		provider.get_input()
+	_wheel(BUTTON_WHEEL_UP)
+	var frame = provider.get_input()
+	assert_float(float(frame.reel_dir)).is_equal(-1.0)
+	assert_float(float(frame.zoom_delta)).is_equal(0.0)
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(wiring.feedback.rope_reeling).is_true()
-	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_less(length_before)
+	var shortened: float = float(slice.rope_input.get_rope().get_rope_length())
+	assert_float(shortened).is_less(length_before)
+	_wheel(BUTTON_WHEEL_DOWN)
+	frame = provider.get_input()
+	assert_float(float(frame.reel_dir)).is_equal(1.0)
+	assert_float(float(frame.zoom_delta)).is_equal(0.0)
+	wiring.loop.advance_play_loop(DT)
+	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_greater(shortened)
 
-	# El propulsor (B/Shift/Q) NO recoge: con la cuerda enganchada, thruster_boost solo empuja.
+	# Con cuerda enganchada, boost no recoge ni empuja.
 	var length_mid: float = float(slice.rope_input.get_rope().get_rope_length())
 	Input.action_press("thruster_boost")
 	if provider != null:
@@ -179,6 +177,123 @@ func test_rope_grapple_attaches_and_thruster_reels_through_live_loop() -> void:
 		provider.get_input()
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(slice.rope_input.is_attached()).is_false()
+
+	_wheel(BUTTON_WHEEL_UP)
+	frame = provider.get_input()
+	assert_float(float(frame.reel_dir)).is_equal(0.0)
+	assert_float(float(frame.zoom_delta)).is_less(0.0)
+	_wheel(BUTTON_WHEEL_UP, false)
+	_wheel(BUTTON_WHEEL_DOWN, false)
+
+func _place_anchor_in_aim(slice, wiring) -> void:
+	# Aim forzado a la mirada del pilot (sin cámara de testport) y anclaje exacto sobre ese
+	# rayo: el punto bajo prueba es que el loop llame a step() y enganche, no la geometría.
+	var origin: Vector3 = slice.pilot.global_transform.origin
+	var aim: Vector3 = -slice.pilot.global_transform.basis.z.normalized()
+	var anchor: Vector3 = origin + aim * 20.0
+	wiring.anchors = [anchor]
+	slice.rope_input.set_anchors(wiring.anchors)
+	wiring.feedback.loop = null # fuerza fallback al forward del pilot en aim_dir()
+
+func test_suit_os_indicator_uses_space_and_ignores_lt() -> void:
+	var slice = _instantiate_slice()
+	var wiring = slice.get_node("ArkRunWiring")
+	var host = slice.get_node("RaceHudRoot/ArkRunSuitOSHost")
+	slice.explosion.launched = true
+	slice.pilot.get_spin_physics()._was_grounded = false
+	var provider = slice.pilot.input_provider
+	Input.joy_connection_changed(3, true, "FD-325 test pad", "")
+	var lt := InputEventJoypadMotion.new()
+	lt.device = 3
+	lt.axis = JOY_ANALOG_L2
+	lt.axis_value = 0.8
+	Input.parse_input_event(lt)
+	Input.flush_buffered_events()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(host._thrusting(slice)).is_false()
+
+	# Tabla final (§1.1): en mando, B baja y no hay propulsor; el propulsor es Space/táctil.
+	var b := InputEventJoypadButton.new()
+	b.device = 3
+	b.button_index = JOY_XBOX_B
+	b.pressed = true
+	Input.parse_input_event(b)
+	Input.flush_buffered_events()
+	provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(host._thrusting(slice)).is_false()
+	b.pressed = false
+	Input.parse_input_event(b)
+	Input.flush_buffered_events()
+	Input.joy_connection_changed(3, false, "", "")
+	wiring.loop.advance_play_loop(DT)
+
+	var key := InputEventKey.new()
+	key.physical_scancode = KEY_SPACE
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(host._thrusting(slice)).is_true()
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(host._thrusting(slice)).is_false()
+
+func _wheel(button: int, pressed: bool = true) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func test_touch_retract_button_sends_reel_and_releases_it() -> void:
+	var slice = _instantiate_slice()
+	var wiring = slice.get_node("ArkRunWiring")
+	_place_anchor_in_aim(slice, wiring)
+	var provider = _provider(slice)
+	var controls = auto_free(preload("res://core_v2/ui/ArkRunTouchControls.gd").new())
+	add_child(controls)
+	controls.set_spin_controls_active(true)
+	get_node("/root/MobileUIManager")._collect_touch_trackers(controls)
+	var button: Control = controls.get_thruster_button()
+	var rope_button: Control = controls.get_rope_button()
+	_touch_button(button, true)
+	_touch_button(rope_button, true, 3)
+	provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(slice.rope_input.is_attached()).is_true()
+	_touch_button(rope_button, false, 3)
+	var initial_length: float = float(slice.rope_input.get_rope().get_rope_length())
+
+	controls.update_spin_touch_state({"rope_attached": true, "dedicated_reel": true})
+	assert_bool(Input.is_action_pressed("thruster_boost")).is_true()
+	assert_float(float(provider.get_input().reel_dir)).is_equal(0.0)
+	wiring.loop.advance_play_loop(DT)
+	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_equal_approx(initial_length, 1e-6)
+	_touch_button(button, false)
+	assert_bool(Input.is_action_pressed("thruster_boost")).is_false()
+
+	controls.update_spin_touch_state({"rope_attached": true, "dedicated_reel": true})
+	assert_str(button.get("text")).is_equal("RETRAER")
+	_touch_button(button, true)
+	assert_bool(Input.is_action_pressed("thruster_boost")).is_false()
+	assert_float(float(provider.get_input().reel_dir)).is_equal(-1.0)
+	wiring.loop.advance_play_loop(DT)
+	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_less(initial_length)
+	_touch_button(button, false)
+	assert_float(float(provider.get_input().reel_dir)).is_equal(0.0)
+
+func _touch_button(button: Control, pressed: bool, index: int = 2) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = button.get_global_transform_with_canvas().xform(button.rect_size * 0.5)
+	event.pressed = pressed
+	# Coordenadas locales al viewport, como las entrega Godot a _input.
+	button._input(event)
 
 # FD-325 polish (playtest): al aterrizar en el Puente la fase y el marcador deben cambiar
 # de inmediato a MOTOR. Antes `_hud_data` sólo miraba `pos.z < 0`, así que parado sobre la

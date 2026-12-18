@@ -8,7 +8,6 @@ extends Node
 # Sin EngineIgnitionRoot (F5) el estado queda IDLE y a_axial = 0.
 
 const SpinFrame = preload("res://core_v2/systems/SpinFrame.gd")
-const ThrusterInputScript = preload("res://core_v2/levels/ark_run/ArkRunThrusterInput.gd")
 const RopeSwingScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
 const UPDATE_INTERVAL := 0.1
 const THRUSTERS_SCREEN_ID := "player:thrusters"
@@ -90,13 +89,9 @@ func _update_thrusters(suit_os, pilot, scene) -> void:
 
 
 func _thrusting(scene) -> bool:
-	var thruster = _thruster_input(scene)
-	if thruster == null or not thruster.has_method("read_left_trigger") \
-			or not thruster.has_method("read_keyboard_pressed"):
-		return false
-	var deadzone := _float_property(thruster, "deadzone", ThrusterInputScript.DEFAULT_DEADZONE)
-	return ThrusterInputScript.is_thrusting(
-		thruster.read_left_trigger(), thruster.read_keyboard_pressed(), deadzone)
+	var source = slice if is_instance_valid(slice) else scene
+	var wiring = source.get_node_or_null("ArkRunWiring") if source != null else null
+	return wiring != null and wiring.feedback != null and wiring.feedback.thrusting
 
 
 func _update_rope(suit_os, pilot, scene) -> void:
@@ -116,14 +111,6 @@ func _update_rope(suit_os, pilot, scene) -> void:
 		if rope != null and rope.has_method("get_rope_length"):
 			length = float(rope.get_rope_length())
 	screen.set_rope_state(attached, _anchor_ready(rope_input, pilot), length)
-
-
-func _thruster_input(scene):
-	if slice != null and is_instance_valid(slice) and "thruster_input" in slice:
-		return slice.thruster_input
-	if scene == null:
-		return null
-	return scene.get_node_or_null("ExplosionController/ArkRunThrusterInput")
 
 
 func _rope_input(scene):
