@@ -21,6 +21,7 @@ const AirlockZoneScript = preload("res://core_v2/components/AirlockZoneV2.gd")
 const MachineLevelScript = preload("res://core_v2/props/machines/MachineLevel.gd")
 
 const TRACK_SELECT := "res://core_v2/ui/shipyard/TrackSelect.tscn"
+const FLIGHT_WHEEL := "res://core_v2/levels/flight_lab/FlightWheel.tscn"
 const DOME_INTRO := "res://core_v2/levels/interiors/Dome_Intro.tscn"
 const DOME_HANGAR := "res://core_v2/levels/interiors/Dome_Intro_Hangar.tscn"
 const MAGRAIL_HANGAR_TO_RINGHUB := "res://core_v2/levels/MagRailHangarToRingHub.tscn"
@@ -190,16 +191,18 @@ func _discover_edges_for_scene(scene_path: String) -> Array:
 	return edges
 
 
-func test_first_game_scene_is_track_select_and_campaign_via_experiments() -> void:
-	# FD-326 F2: Nueva partida arranca en la selección de pistas del Astillero (juego de
-	# carreras). La campaña quedó accesible sólo por Experimentos, no como FIRST_GAME_SCENE.
-	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(TRACK_SELECT)
+func test_first_game_scene_is_flight_wheel_and_shipyard_via_experiments() -> void:
+	# Nueva partida arranca en la estación FlightWheel (primer nivel). El Astillero
+	# (TrackSelect) y la campaña siguen accesibles por Experimentos, no como FIRST_GAME_SCENE.
+	assert_str(MenuScript.FIRST_GAME_SCENE).is_equal(FLIGHT_WHEEL)
+	assert_bool(ResourceLoader.exists(FLIGHT_WHEEL)).is_true()
 	assert_bool(ResourceLoader.exists(TRACK_SELECT)).is_true()
 	# La campaña sigue viva y accesible desde la lista de Experimentos.
 	var experiments := []
 	for entry in ExperimentsScript.LIST:
 		experiments.append(String(entry["scene"]))
 	assert_array(experiments).contains([DOME_INTRO])
+	assert_array(experiments).contains([TRACK_SELECT])
 	var director := get_node_or_null("/root/DomeSystemDirector")
 	assert_object(director).is_not_null()
 	assert_bool(director.is_maintenance_override_enabled()).is_true()
@@ -327,9 +330,9 @@ func test_campaign_route_reachability_and_valid_targets() -> void:
 	assert_bool(ResourceLoader.exists(start_scene)).is_true()
 
 	var visited := {}
-	# F2: la campaña ya no cuelga de FIRST_GAME_SCENE (que es la selección de pistas). Se
-	# recorre desde el arranque (Astillero) y también desde la entrada de la campaña por
-	# Experimentos (su raíz Domo), que es la vía nueva para entrar a la campaña.
+	# La campaña no cuelga de FIRST_GAME_SCENE (que es la estación FlightWheel). Se recorre
+	# desde el arranque (la estación) y también desde la entrada de la campaña por
+	# Experimentos (su raíz Domo), que es la vía para entrar a la campaña.
 	var queue := [start_scene, DOME_INTRO]
 	var all_edges := []
 

@@ -2,10 +2,10 @@ extends Control
 
 const VirtualMouse = preload("res://core_v2/ui/VirtualMouse.gd")
 const ExperimentsMenuScript = preload("res://core_v2/ui/ExperimentsMenu.gd")
-# FD-326 F2: Nueva partida arranca en la selección de pistas del Astillero (juego de
-# carreras standalone). La campaña (Dome/RingHub/MachineBay) queda accesible sólo por
-# Experimentos; no cambia su código ni sus escenas.
-const FIRST_GAME_SCENE := "res://core_v2/ui/shipyard/TrackSelect.tscn"
+# Nueva partida entra a la estación espacial FlightWheel (primer nivel). La selección de
+# pistas del Astillero queda accesible por Experimentos ("Astillero · Pistas"), igual que
+# la campaña (Dome/RingHub/MachineBay); no cambia su código ni sus escenas.
+const FIRST_GAME_SCENE := "res://core_v2/levels/flight_lab/FlightWheel.tscn"
 # Destino del autostart de perfil (ODISEA_AUTOSTART_GAME): la pista jugable, para medir un
 # frame de gameplay real sin pasar por la UI de selección.
 const AUTOSTART_GAME_SCENE := "res://core_v2/levels/shipyard/ShipyardRace.tscn"
@@ -66,9 +66,8 @@ func _ready():
 	# gameplay real en un build release (sin replay y sin engine debug), que es lo
 	# que necesita el plan low-end para comparar tasas de fisica con FRT_PERF.
 	if OS.get_environment("ODISEA_AUTOSTART_GAME") != "":
-		# FD-326 F2: FIRST_GAME_SCENE ahora es la selección de pistas (UI). Para que el path
-		# de perfil medida-Boot mida un frame de JUEGO (no del menú), el autostart entra
-		# directo a la pista jugable (la 1) en vez de a la selección.
+		# FIRST_GAME_SCENE es la estación FlightWheel. El autostart de perfil entra directo
+		# a la pista jugable del Astillero (AUTOSTART_GAME_SCENE) para medir un frame de JUEGO.
 		call_deferred("_start_game", AUTOSTART_GAME_SCENE)
 
 	_check_save_game()
