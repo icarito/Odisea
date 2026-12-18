@@ -1293,9 +1293,10 @@ func test_touch_ui_has_a_hud_button_on_the_left_of_the_diamond():
 	touch_ui.free()
 
 func test_gamepad_hud_button_is_hud_mode():
-	# El boton que eligio project.godot (JOY_BUTTON_3). Mismo evento que TAB.
+	# El boton que eligio project.godot (JOY_BUTTON_2 / X: Y quedo para `interact`/usar).
+	# Mismo evento que TAB.
 	var button := InputEventJoypadButton.new()
-	button.button_index = JOY_BUTTON_3
+	button.button_index = JOY_BUTTON_2
 	button.pressed = true
 	assert_bool(button.is_action_pressed("hud_mode")).is_true()
 

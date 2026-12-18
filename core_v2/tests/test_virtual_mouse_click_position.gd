@@ -285,7 +285,7 @@ func test_popup_standard_shows_the_virtual_cursor_on_show() -> void:
 	cursor.get_parent().free()
 
 
-# O4: el boton de interactuar (JOY_BUTTON_2 / accion `interact`) clickea izquierdo, sin tocar el
+# O4: el boton de interactuar (JOY_BUTTON_3=Y / accion `interact`) clickea izquierdo, sin tocar el
 # mapeo directo A/B.
 func test_interact_button_emits_a_left_click() -> void:
 	var spy := ClickSpy.new()
@@ -300,7 +300,7 @@ func test_interact_button_emits_a_left_click() -> void:
 	spy.seen.clear()
 
 	var press := InputEventJoypadButton.new()
-	press.button_index = JOY_BUTTON_2
+	press.button_index = JOY_BUTTON_3
 	press.pressed = true
 	cursor._input(press)
 
