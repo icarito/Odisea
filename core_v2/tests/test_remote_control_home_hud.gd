@@ -1478,10 +1478,12 @@ func test_mouse_click_on_a_widget_is_forwarded_above_the_radial():
 	])
 	yield(await_idle_frame(), "completed")
 	var widget: Control = _slot_widget(home, 0)
-	var xf: Transform2D = widget.get_global_transform_with_canvas()
-	var on_body: Vector2 = xf.origin + Vector2(4.0, 4.0) * xf.get_scale()
 	var overlay = _open_dial(home)
 	yield(await_idle_frame(), "completed") # el click que abre el modo HUD se ignora a proposito
+	# El modo HUD vuelve a render scale 1.0 (SettingsManager.hold_full_resolution_ui): el host
+	# reacomoda y reescala el widget. El click real cae donde el widget ESTA ya abierto el modo.
+	var xf: Transform2D = widget.get_global_transform_with_canvas()
+	var on_body: Vector2 = xf.origin + Vector2(4.0, 4.0) * xf.get_scale()
 	home._client().ui_directives.clear()
 
 	overlay._input(_click(on_body))
