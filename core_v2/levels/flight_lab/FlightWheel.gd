@@ -13,7 +13,7 @@ const RAMP_SECONDS := 20.0
 # Salto realista: impulso v=sqrt(2 g h) con g centrifuga local; h=1.2 da un apex medido ~1.2 m.
 const JUMP_HEIGHT := 1.2
 const SKY_YAW_DEG := 136.0
-const SkyPath := "res://assets/hdris/_unused/ringed_gas_giant_planet.hdr"
+const SkyPath := "res://assets/hdris/ringed_gas_giant_planet.hdr"
 
 onready var pilot: KinematicBody = $Pilot
 var angular_velocity := 0.0
