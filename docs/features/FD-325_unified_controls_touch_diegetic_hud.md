@@ -42,7 +42,8 @@ El Ark-Run mezcló dos sistemas de control que hoy se pisan:
 - `L1` → slot rápido **Linterna** (`slot_1`); `R1` → slot rápido **Autonavegador**
   (`slot_3`, `player:autonav`). Son los dos únicos hombros que accionan slots en
   gameplay.
-- `Y`/`X` abren el **Modo HUD** con los 4 slots completos (radial). En `hud_mode`
+- `X` (btn 2) + `TAB` abren el **Modo HUD** con los 4 slots completos (radial);
+  `Y` (btn 3) es `interact` (usar/interactuar, con `F`). En `hud_mode`
   los cuatro slots (`slot_1..slot_4`) siguen funcionando completos: es una UI, no
   gameplay.
 - Teclado: `E` y click derecho = `rope_grapple`; `Shift` en aire o cuerda, o `Q` =
@@ -227,7 +228,7 @@ conflictos y agrega el esquema táctil de carrera standalone.
 | `thruster_boost` | `Shift`, `Q`, `L2`(btn), `JOY_ANALOG_L2` | Bien, pero compartía `Shift` con `run`; `JOY_ANALOG_L2==6` en el enum no es el eje del gatillo (eje real = 4) | Se conserva `Shift`/`Q`/`L2`/eje 4; documentado que el eje del gatillo es 4/7, no `JOY_ANALOG_L*` |
 | `zero_g_roll_left` / `_right` | `Q` / `E` | **Pisaban propulsor (`Q`) y cuerda (`E`)** en zero-G: inclinarse también enganchaba cuerda | `zero_g_roll_left` = `J`, `zero_g_roll_right` = `K` (J/K, **no** L/K: `L` es `toggle_flashlight`) |
 | `jump` | `Space`, `JOY_B` (btn 1) | `B` también es "volver" en UI; en carrera `B` suelta cuerda vía vault | `A` (btn 0). `B` queda libre (ver §9.4 Android back) |
-| `hud_mode` | `X`, `Y`(btn 3), **click derecho** | El click derecho abre el radial *y* es cuerda (`rope_grapple`) | Igual que FD-325: en carrera `hud_mode` no se usa; `triggers_reserved_for_gameplay` y el esquema de carrera suprimen los slots. Click derecho queda para cuerda |
+| `hud_mode` | `X` (btn 2), **click derecho** | El click derecho abre el radial *y* es cuerda (`rope_grapple`) | Igual que FD-325: en carrera `hud_mode` no se usa; `triggers_reserved_for_gameplay` y el esquema de carrera suprimen los slots. Click derecho queda para cuerda. `Y` (btn 3) = `interact` (restaurado) |
 | Reinicio | Teclas crudas en `ArkRunLiveLoop` (`Backspace`/`F5`) | No era una acción: no había reinicio por mando ni touch desde último aro | Acciones `restart_last_ring` (Backspace / **L1**) y `restart_total` (F5 / **R1**), leídas como flanco en el proveedor |
 
 **Hints obsoletos**:

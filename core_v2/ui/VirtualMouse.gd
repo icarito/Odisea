@@ -439,7 +439,7 @@ func _input(event: InputEvent) -> void:
 	# Conserva el mapeo directo A/B del cursor original; no depende de que ui_accept
 	# consuma antes la accion de InputMap.
 	var button := BUTTON_LEFT if event.button_index == JOY_BUTTON_0 else BUTTON_RIGHT if event.button_index == JOY_BUTTON_1 else 0
-	# O4: el boton de interactuar (accion `interact`, F / JOY_BUTTON_2) hace de click izquierdo: el
+	# O4: el boton de interactuar (accion `interact`, F / JOY_BUTTON_3=Y) hace de click izquierdo: el
 	# mando no tiene boton "mouse" y las pantallas HUD ya traen el cursor habilitado.
 	if button == 0 and event.is_action("interact"):
 		button = BUTTON_LEFT
