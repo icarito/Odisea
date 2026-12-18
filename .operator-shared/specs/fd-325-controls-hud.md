@@ -29,12 +29,16 @@ El gancho sostenido viaja en `InputDataV2.rope_grapple`.
 | Roll / freno | **L3/R3** / ambos | `Q/E` o `J/K` / ambos |
 | Subir en vuelo / saltar en suelo | **A** (btn 0) | `Espacio` |
 | Bajar en vuelo | **B** (btn 1) | `C` |
-| Propulsor en vuelo | Control táctil | `Espacio` |
+| Propulsor en vuelo | **L1** (btn 4) en vuelo libre / zero-G; control táctil; en carrera del Astillero y Ark Run L1 conserva reinicio / slot_1 | `Espacio` |
 | Correr en suelo | Deflexión del stick izquierdo | `Shift` |
 | Reiniciar último aro | **L1** (btn 4) | `Backspace` |
 | Reiniciar corrida | **R1** (btn 5) | `F5` |
 
-La subida y la bajada suspenden el turbo durante ese tick.
+La subida y la bajada suspenden el turbo durante ese tick. **L1 (btn 4) es contextual y nunca
+duplica el InputMap:** en vuelo libre de FlightWheel (`SPIN_REAL` con `flight_controls_enabled`
+y sin contacto) y en zero-G, L1 = `thruster_boost` (y no publica `slot_1` ni deja flanco de
+reinicio); en la carrera del Astillero L1 = `restart_last_ring` (no boost); en el Ark Run
+L1 = `slot_1`. Teclado sin cambios: `Espacio` = boost, `C` = bajar.
 
 Reinicio de la corrida: `Backspace` / `F5` (ya vive en `ArkRunLiveLoop.gd`; no se
 duplica como acción).
