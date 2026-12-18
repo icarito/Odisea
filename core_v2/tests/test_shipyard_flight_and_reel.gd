@@ -63,11 +63,13 @@ func test_w_moves_forward() -> void:
 	for _i in range(6):
 		yield(get_tree(), "physics_frame")
 	var p0: Vector3 = scene.pilot.global_transform.origin
+	var view: Camera = scene.pilot.find_node("Camera", true, false)
+	var forward: Vector3 = -view.global_transform.basis.z
 	Input.action_press("move_forward")
 	for _i in range(40):
 		yield(get_tree(), "physics_frame")
 	Input.action_release("move_forward")
-	assert_float(p0.distance_to(scene.pilot.global_transform.origin)).is_greater(1.0)
+	assert_float((scene.pilot.global_transform.origin - p0).dot(forward)).is_greater(1.0)
 	_release_all()
 	scene.free()
 

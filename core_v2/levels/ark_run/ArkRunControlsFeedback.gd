@@ -1,7 +1,7 @@
 extends Reference
 
 # FD-324 F7 / FD-325 T4 — control de gameplay de los slots Suit OS + estado del HUD.
-# Lee los holds reales de `player:thrusters` y `player:rope` (reubicables) o Shift/Q y E;
+# Consume las acciones grabadas del propulsor, el gancho y la recogida;
 # empuja en dirección de cámara/WASD y apunta la cuerda con la mirada elevada.
 # FD-325 T4: la presentación visual 3D/2D vive en ArkRunDiegeticJetV2 /
 # ArkRunDiegeticRopeV2 (un solo jet y un solo tether). Este módulo sólo calcula el
@@ -33,10 +33,13 @@ func setup(loop_node, wiring_node) -> void:
 # Devuelve el tick de gameplay para que el loop aplique jet/tether con el mismo estado.
 func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 	_t += dt
-	var lt_pressed: bool = slice.thruster_input != null \
-		and (slice.thruster_input.read_left_trigger() >= float(slice.thruster_input.deadzone) \
-			or slice.thruster_input.read_keyboard_pressed())
-	var rope_pressed: bool = slice.rope_input != null and slice.rope_input.is_trigger_pressed()
+	var frame = _frame_input(pilot)
+	var boost_pressed: bool = frame != null and frame.thruster_boost \
+		and not frame.crouch and not frame.roll_left and not frame.roll_right
+	var rope_pressed: bool = bool(frame.rope_grapple) if frame != null else \
+		(slice.rope_input != null and slice.rope_input.is_trigger_pressed())
+	# reel_dir < 0 = recoger (LT analógico proporcional / rueda arriba), > 0 = alargar.
+	var reel_dir: float = float(frame.reel_dir) if frame != null else 0.0
 	# FD-325 polish: el `_physics_process` del rope input está apagado y el step real vive
 	# aquí. El aim es el rayo central exacto de la cámara (igual que el crosshair) y los
 	# anclajes pasan el filtro de línea de visión antes de elegir el más centrado.
@@ -44,19 +47,24 @@ func tick(dt: float, pilot, physics, pos: Vector3) -> Dictionary:
 		var aim: Vector3 = aim_dir(pilot)
 		var target: Dictionary = resolve_crosshair_target(pilot, aim)
 		var candidates: Array = [target["position"]] if bool(target["hit"]) else []
-		slice.rope_input.step(pilot, candidates, aim, rope_pressed, dt, lt_pressed,
-			_prev_rope_pressed, _jump_pressed(), slice.rope_input.touch_toggle_mode)
+		slice.rope_input.step(pilot, candidates, aim, rope_pressed, dt, false,
+			_prev_rope_pressed, frame.jump if frame != null else _jump_pressed(), slice.rope_input.touch_toggle_mode, reel_dir)
 	_prev_rope_pressed = rope_pressed
 	var attached: bool = slice.rope_input != null and slice.rope_input.is_attached()
-	rope_reeling = attached and rope_pressed and lt_pressed
-	thrusting = lt_pressed and not attached and physics != null \
+	rope_reeling = attached and reel_dir < -0.001
+	thrusting = boost_pressed and not attached and physics != null \
 		and not bool(physics._was_grounded) and slice.explosion.launched
 	var thrust_dir: Vector3 = thrust_direction(pilot)
-	if thrusting:
-		ThrusterScript.apply(physics, dt, thrust_dir, 1.0, true)
 	_refresh_rope_state(pilot, pos)
 	return {"thrusting": thrusting, "thrust_dir": thrust_dir, "reeling": rope_reeling,
 		"attached": attached}
+
+# Frame de input del pilot (last_input del proveedor), o null si no hay proveedor.
+func _frame_input(pilot):
+	if pilot == null or not is_instance_valid(pilot) or not ("input_provider" in pilot):
+		return null
+	var provider = pilot.input_provider
+	return provider.last_input if provider != null else null
 
 func thrust_direction(pilot) -> Vector3:
 	var forward: Vector3 = _camera_forward(pilot)

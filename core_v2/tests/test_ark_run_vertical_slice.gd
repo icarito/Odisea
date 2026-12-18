@@ -8,6 +8,7 @@ extends "res://addons/gdUnit3/src/GdUnitTestSuite.gd"
 const SliceScene = preload("res://core_v2/levels/ark_run/ArkRunSlice.tscn")
 const OYSInterpreter = preload("res://core_v2/systems/OYS_Interpreter.gd")
 const OYS_PATH := "res://core_v2/tests/test_ark_run_vertical_slice.oys"
+const InputDataV2 = preload("res://core_v2/input/InputDataV2.gd")
 const HASH_PATH := "res://core_v2/tests/ark_run_vertical_slice.hash"
 
 var _previous_gravity_mode := -1
@@ -44,14 +45,14 @@ func _run_oys_once() -> Dictionary:
 	slice.free()
 	return state
 
-func test_countdown_auto_detonates_and_restart_returns_to_zero_g() -> void:
+func test_countdown_auto_detonates_and_restart_returns_to_low_gravity() -> void:
 	var slice = SliceScene.instance()
 	add_child(slice)
 	slice.set_physics_process(false)
 	slice.pilot.set_physics_process(false)
 	var wiring = slice.get_node_or_null("ArkRunWiring")
 	assert_object(wiring).is_not_null()
-	assert_bool(slice.pilot.is_spin_real_active()).is_false()
+	assert_bool(slice.pilot.is_spin_real_active()).is_true()
 	assert_bool(slice.explosion.launched).is_false()
 	for _i in range(200):
 		if slice.explosion.launched:
@@ -81,7 +82,7 @@ func test_countdown_auto_detonates_and_restart_returns_to_zero_g() -> void:
 	var pilot_pos: Vector3 = slice.pilot.global_transform.origin
 	assert_float(SpinFrame.r_perp(pilot_pos).length()).is_equal_approx(4.0, 1e-4)
 	assert_float(pilot_pos.z).is_equal_approx(0.0, 1e-4)
-	assert_bool(slice.pilot.is_spin_real_active()).is_false()
+	assert_bool(slice.pilot.is_spin_real_active()).is_true()
 	assert_bool(slice.explosion.launched).is_false()
 	assert_bool(wiring.ignition.is_ignited()).is_false()
 	assert_float(wiring.race.best_time_sec).is_equal_approx(12.0, 1e-9)
@@ -102,6 +103,7 @@ func test_camera_keeps_spring_basis_identity_and_zooms_in_flight() -> void:
 	slice.explosion.detonate()
 	for _i in range(90):
 		wiring.loop.present(1.0 / 60.0)
+		slice.pilot.step(1.0 / 60.0, InputDataV2.new())
 	assert_bool(spring.transform.basis.is_equal_approx(Basis.IDENTITY)).is_true()
 	assert_float(float(spring.spring_length)).is_greater(base_length + 1.0)
 	remove_child(slice)

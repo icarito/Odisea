@@ -8,11 +8,33 @@ cambia aquí primero y luego en el código. Diseño, decisiones y grafo completo
 
 | Acción | Semántica | Eventos | Leída por |
 |--------|-----------|---------|-----------|
-| `rope_grapple` | Cuerda (enganchar / mantener) | `KEY_E`, click derecho, `JOY_R2` (botón), `JOY_ANALOG_R2` (eje) | `SpinRopeInputV2` |
-| `thruster_boost` | Propulsor (Δv) | `KEY_SHIFT`, `KEY_Q`, `JOY_L2` (botón), `JOY_ANALOG_L2` (eje) | `ArkRunThrusterInput` |
+| `rope_grapple` | Cuerda (enganchar / mantener) | `KEY_G`, click derecho, `JOY_R2` (botón 7), `JOY_ANALOG_R2` (eje 7) | `SpinRopeInputV2` / `ArkRunControlsFeedback` |
+| `thruster_boost` | Propulsor (Δv) | `KEY_SPACE`, control táctil | `ArkRunThrusterInput` |
 | `nav_assist` | Autonavegador (mantener) | `TAB` (+ `SLOT R1` en el Ark-Run) | `InputProviderV2` / overlay |
 | `hud_mode` | Abrir Modo HUD (radial 4 slots) | `X` / `Y` gamepad / click derecho | `SuitOS._input` |
 | `slot_1..slot_4` | Slots del HUD (solo gameplay: L1/R1; en HUD: los 4) | teclas `1..4` + hombros | `InputProviderV2` |
+
+**Reel de cuerda (FD-325 B):** retrae `LT` (eje 4 / botón 6), **proporcional al gatillo**; alarga
+rueda abajo / retrae rueda arriba. Viaja en `InputDataV2.reel_dir` (grabado en el replay).
+El gancho sostenido viaja en `InputDataV2.rope_grapple`.
+
+### 1.1 Tabla de bindings final del Ark-Run (gamepad, sin colisiones)
+
+| Acción | Gamepad | Teclado |
+|--------|---------|---------|
+| Gancho (mantener) | **RT** (btn 7 / eje 7) | `G` / clic derecho |
+| Reel (retrae, analógico) | **LT** (eje 4 / btn 6) | rueda arriba (retrae) / abajo (alarga) |
+| Traslación | Stick izquierdo | `WASD` |
+| Vista | Stick derecho | Ratón |
+| Roll / freno | **L3/R3** / ambos | `Q/E` o `J/K` / ambos |
+| Subir en vuelo / saltar en suelo | **A** (btn 0) | `Espacio` |
+| Bajar en vuelo | **B** (btn 1) | `C` |
+| Propulsor en vuelo | Control táctil | `Espacio` |
+| Correr en suelo | Deflexión del stick izquierdo | `Shift` |
+| Reiniciar último aro | **L1** (btn 4) | `Backspace` |
+| Reiniciar corrida | **R1** (btn 5) | `F5` |
+
+La subida y la bajada suspenden el turbo durante ese tick.
 
 Reinicio de la corrida: `Backspace` / `F5` (ya vive en `ArkRunLiveLoop.gd`; no se
 duplica como acción).
@@ -45,9 +67,11 @@ Constantes de índice (espejo de `SuitOS.ARK_RUN_*`): `HUD_TRIGGER_SLOTS = [2, 4
 - API de `step()`: se agregan parámetros opcionales `pressed_prev`, `jump_pressed`,
   `touch_toggle` (default `false`) al final; los llamados existentes no cambian.
 
-- **Reel (FD-326, sólo pista del Astillero)**: rueda arriba = `rope_reel_in` (recoger,
-  acorta + tira al anclaje, respeta `rope_reel_speed` del traje); rueda abajo = `rope_reel_out`
-  (alargar hasta `max_len`). En la pista, clic derecho = **sólo** gancho (`interact` anulado).
+- **Reel (FD-326 / FD-325 B, pista del Astillero y Ark-Run)**: `LT` (eje 4 / botón 6) = recoger,
+  **proporcional al gatillo**; rueda arriba = `rope_reel_in` (recoger, acorta + tira al anclaje,
+  respeta `rope_reel_speed` del traje); rueda abajo = `rope_reel_out` (alargar hasta `max_len`).
+  El reel viaja en `InputDataV2.reel_dir` (grabado en el replay/fantasma). En la pista, clic
+  derecho = **sólo** gancho (`interact` anulado).
   La pista usa el vuelo **ZeroG original** (`step_zero_g`): W/S avanzar-retroceder, A/D strafe
   (NO gira), mouse mira, J/K roll, Espacio/Ctrl subir/bajar (ver `shipyard-race.md` §6).
 
@@ -129,10 +153,11 @@ Extiende §1–§5 sin reemplazarlas. Detalle y auditoría: `docs/features/FD-32
 
 ### 10.2 Correcciones de conflicto (obligatorias)
 
-- `run` **no** comparte `Shift` con `thruster_boost` (Shift quedó solo en el propulsor; `run` = L3).
-- `zero_g_roll_left` = `J` (phys 74) y `zero_g_roll_right` = `K` (phys 75). `J`/`K`, **no `L`/`K`**: `L` es `toggle_flashlight`. Antes `Q`/`E` pisaban propulsor/cuerda.
-- `jump` en mando = `A` (btn 0); `B` libre (volver/pausa en UI).
-- Eje del gatillo = índices **4** (LT) y **7** (RT); no usar `JOY_ANALOG_L2/R2` como índice de eje.
+- `run` **no** comparte `Shift` con `thruster_boost` (Espacio activa el propulsor en vuelo; Shift y L3 activan `run`).
+- Roll izquierdo/derecho usa Q/E, J/K y L3/R3. Los dos sentidos juntos frenan.
+- A salta en suelo y sube en vuelo. B baja en vuelo.
+- LT recoge y RT engancha. El reel, el gancho y el propulsor viajan en
+  `InputDataV2.reel_dir`, `rope_grapple` y `thruster_boost`.
 
 ### 10.3 Touch de carrera (`race_touch`)
 

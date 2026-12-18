@@ -170,6 +170,8 @@ func _place_pilot(body_transform: Transform, up: Vector3, body_velocity: Vector3
 		pilot.jump_logic.set_internal_velocity(0.0)
 	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
 	if physics != null:
+		physics.flight_controls_enabled = true
+		physics.spin_omega = spin_omega
 		physics._was_grounded = false
 		physics._slide_active = false
 		physics._tumble_timer = 0.0
@@ -191,7 +193,7 @@ func update_spin_presentation(dt: float) -> void:
 	var position: Vector3 = pilot.global_transform.origin
 	var r_local: float = r_local_for_position(position)
 	if spin_camera != null and is_instance_valid(spin_camera):
-		spin_camera.apply_to_pilot(pilot, r_local, dt)
+		spin_camera.step_camera(position, pilot.get_sim_up(), r_local, dt)
 	if spin_predictor != null and is_instance_valid(spin_predictor):
 		spin_predictor.update_preview(position, pilot.velocity, spin_omega, r_local, _is_airborne(), dt)
 func run_determinism_probe() -> void:

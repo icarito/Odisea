@@ -187,9 +187,11 @@ func test_predictor_gating_detonate_and_determinism() -> void:
 	auto_free(fake)
 	fake.translation = Vector3(4.0, 0.0, 0.0)
 	add_child(fake)
+	var incoming := Vector3(0.0, 1.0, 2.0)
+	fake.velocity = incoming
 	var result: Dictionary = explosion.detonate(fake)
 	assert_bool(fake.spin_enabled).is_true()
-	assert_vector3(fake.velocity).is_equal(result["velocity"])
+	assert_vector3(fake.velocity).is_equal(incoming + result["velocity"])
 	assert_bool(explosion.launched).is_true()
 	assert_float(explosion.get_flight_elapsed()).is_equal_approx(0.0, EPS)
 

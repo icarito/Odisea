@@ -92,25 +92,33 @@ func test_every_device_reaches_rope_grapple() -> void:
 	assert_bool(InputMap.has_action("rope_grapple")).is_true()
 	assert_bool(_has_event("rope_grapple", _joy_axis(7, 1.0))).is_true()
 	assert_bool(_has_event("rope_grapple", _joy_button(JOY_R2))).is_true()
-	assert_bool(_has_event("rope_grapple", _key(KEY_E))).is_true()
+	assert_bool(_has_event("rope_grapple", _key(KEY_G))).is_true()
 	assert_bool(_has_event("rope_grapple", _mouse(BUTTON_RIGHT))).is_true()
 
 func test_every_device_reaches_thruster_boost() -> void:
-	assert_bool(_has_event("thruster_boost", _joy_axis(4, 1.0))).is_true()
-	assert_bool(_has_event("thruster_boost", _joy_button(JOY_L2))).is_true()
-	assert_bool(_has_event("thruster_boost", _key(KEY_SHIFT))).is_true()
-	assert_bool(_has_event("thruster_boost", _key(KEY_Q))).is_true()
+	# Espacio activa propulsores en el aire. B baja y LT recoge cuerda.
+	assert_bool(_has_event("thruster_boost", _joy_button(1))).is_false()
+	assert_bool(_has_event("thruster_boost", _key(KEY_SPACE))).is_true()
+	assert_bool(_has_event("thruster_boost", _key(KEY_Q))).is_false()
+	# LT ya NO es propulsor (es reel): eje 4 y botón L2 fuera de thruster_boost.
+	assert_bool(_has_event("thruster_boost", _joy_axis(4, 1.0))).is_false()
+	assert_bool(_has_event("thruster_boost", _joy_button(JOY_L2))).is_false()
 
 func test_shared_shift_no_longer_double_maps_run() -> void:
 	# Antes de F1 Shift disparaba `run` Y `thruster_boost`: el mismo botón hacía dos cosas.
-	assert_bool(_has_event("run", _key(KEY_SHIFT))).is_false()
+	assert_bool(_has_event("run", _key(KEY_SHIFT))).is_true()
+	assert_bool(_has_event("thruster_boost", _key(KEY_SHIFT))).is_false()
 	# `run` queda como modifier dedicado (tapa L3); el sprint oficial es la deflexión del stick.
 	assert_bool(_has_event("run", _joy_button(JOY_L3))).is_true()
 
 func test_rope_does_not_steal_roll_leaning() -> void:
-	# Antes de F1 E (cuerda) y Q (propulsor) estaban también en los leans zero-G.
-	assert_bool(_has_event("zero_g_roll_right", _key(KEY_E))).is_false()
-	assert_bool(_has_event("zero_g_roll_left", _key(KEY_Q))).is_false()
+	# Q/E y L3/R3 son roll. El gancho de teclado usa G.
+	assert_bool(_has_event("zero_g_roll_right", _key(KEY_E))).is_true()
+	assert_bool(_has_event("zero_g_roll_right", _joy_button(JOY_L3))).is_true()
+	assert_bool(_has_event("zero_g_roll_left", _key(KEY_Q))).is_true()
+	assert_bool(_has_event("zero_g_roll_left", _joy_button(JOY_R3))).is_true()
+	assert_bool(_has_event("jump", _joy_button(JOY_BUTTON_0))).is_true()
+	assert_bool(_has_event("crouch", _joy_button(JOY_BUTTON_0))).is_false()
 	assert_bool(_has_event("zero_g_roll_left", _key(KEY_J))).is_true()
 	assert_bool(_has_event("zero_g_roll_right", _key(KEY_K))).is_true()
 	# P2: ni J ni K chocan con la linterna (L). Antes roll-left estaba en L = toggle_flashlight.
@@ -372,3 +380,18 @@ func test_tap_in_play_area_synthesizes_jump_pulse() -> void:
 	_controls._input(release)
 	assert_int(_controls._tap_index).is_equal(-1) # tap resuelto (salto o descartado)
 	_free_rig()
+
+func test_only_active_joypad_events_change_the_selected_device() -> void:
+	var provider = auto_free(InputProviderScript.new())
+	var event := InputEventJoypadMotion.new()
+	event.device = 1
+	event.axis_value = 0.8
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(1)
+	event.device = 0
+	event.axis_value = 0.05
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(1)
+	event.axis_value = -0.8
+	provider.note_joy_event(event)
+	assert_int(provider._primary_joypad).is_equal(0)

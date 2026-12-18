@@ -93,6 +93,13 @@ func restore_snapshot(data: Dictionary) -> void:
 	if data.has("last_rolled_basis"):
 		_last_rolled_basis = data["last_rolled_basis"]
 
+	_last_sync_yaw = yaw
+	_last_sync_pitch = pitch
+	_last_sync_roll = roll_angle
+	if is_instance_valid(_camera_rig):
+		_camera_rig.transform.basis = _body.camera_basis_prefix * _last_rolled_basis
+		_snap_camera_rig_y()
+
 func get_standard_exit_orientation() -> Dictionary:
 	var min_p: float = deg2rad(_body.min_pitch) if _body and "min_pitch" in _body else deg2rad(-85.0)
 	var max_p: float = deg2rad(_body.max_pitch) if _body and "max_pitch" in _body else deg2rad(85.0)
@@ -100,6 +107,18 @@ func get_standard_exit_orientation() -> Dictionary:
 	var exit_yaw := atan2(forward.x, forward.z)
 	var exit_pitch := atan2(-forward.y, Vector2(forward.x, forward.z).length())
 	return {"yaw": wrapf(exit_yaw, -PI, PI), "pitch": clamp(exit_pitch, min_p, max_p)}
+
+static func flight_roll_delta(input: InputDataV2, rate: float, dt: float) -> float:
+	return (int(input.roll_left) - int(input.roll_right)) * rate * dt
+
+static func rotate_view(view: Basis, yaw_delta: float, pitch_delta: float, roll: float) -> Basis:
+	return (view * Basis(Vector3.UP, yaw_delta) * Basis(Vector3.RIGHT, pitch_delta)
+		* Basis(Vector3.FORWARD, roll)).orthonormalized()
+
+static func flight_direction(view: Basis, input: InputDataV2) -> Vector3:
+	var direction: Vector3 = view.x * input.move_vec.x + view.z * input.move_vec.y
+	direction += view.y * (int(input.jump and not input.thruster_boost) - int(input.crouch))
+	return direction.normalized() if direction.length_squared() > 1.0 else direction
 
 func step_zero_g(dt: float, input: InputDataV2) -> void:
 	if not is_instance_valid(_body):
@@ -125,13 +144,8 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 		var mouse_y := -input.mouse_delta.y if invert_y else input.mouse_delta.y
 		yaw_delta = -input.mouse_delta.x * sens
 		pitch_delta = -mouse_y * sens
-		if input.roll_left and input.roll_right:
-			brakes_engaged = true
-		else:
-			var roll_input := 0.0
-			if input.roll_left:  roll_input += 1.0
-			if input.roll_right: roll_input -= 1.0
-			roll_delta = roll_input * deg2rad(_setting("roll_speed_deg", DEFAULT_ROLL_SPEED_DEG)) * dt
+		brakes_engaged = input.roll_left and input.roll_right
+		roll_delta = flight_roll_delta(input, deg2rad(_setting("roll_speed_deg", DEFAULT_ROLL_SPEED_DEG)), dt)
 		yaw += yaw_delta
 		pitch += pitch_delta
 		roll_angle += roll_delta
@@ -151,11 +165,9 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 		if "pitch" in _body: _body.pitch = pitch
 
 	# 2. Rotate around the player's current local axes, never the map axes.
-	var local_delta := Basis(Vector3.UP, yaw_delta)
-	local_delta *= Basis(Vector3.RIGHT, pitch_delta)
-	local_delta *= Basis(Vector3.FORWARD, roll_delta)
-	var rolled_basis := _last_rolled_basis * local_delta
-	rolled_basis = rolled_basis.orthonormalized()
+	var view_local: Basis = _last_rolled_basis * _camera_child_basis
+	var rolled_basis: Basis = rotate_view(view_local, yaw_delta, pitch_delta, roll_delta) \
+		* _camera_child_basis.inverse()
 	var prefix: Basis = _body.get("camera_basis_prefix") if "camera_basis_prefix" in _body else Basis.IDENTITY
 	_last_rolled_basis = rolled_basis
 
@@ -175,14 +187,10 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 	var move_dir := Vector3.ZERO
 	var has_movement := false
 	if input:
-		var fwd   := rolled_basis.z
-		var right := -rolled_basis.x
-		var up    := rolled_basis.y
-		move_dir = right * input.move_vec.x + fwd * (-input.move_vec.y)
-		if input.jump:   move_dir += up
-		if input.crouch: move_dir -= up
-		if move_dir.length_squared() > 1.0:
-			move_dir = move_dir.normalized()
+		var view: Basis = _camera.global_transform.basis if is_instance_valid(_camera) else _camera_rig.global_transform.basis
+		move_dir = flight_direction(view, input)
+		if input.thruster_boost and not input.crouch:
+			move_dir = (move_dir - view.z * 2.0).normalized() * 2.0
 		has_movement = move_dir.length_squared() > 0.01
 
 	# Mesh follows the desired movement direction only when moving
@@ -194,7 +202,7 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 
 	# 4. Velocity.
 	var i_factor: float = clamp(float(_setting("inertia_factor", DEFAULT_INERTIA_FACTOR)), 0.0, 1.0)
-	var speed_mult: float = float(_setting("sprint_multiplier", DEFAULT_SPRINT_MULTIPLIER)) if input and input.sprint else 1.0
+	var speed_mult: float = float(_setting("sprint_multiplier", DEFAULT_SPRINT_MULTIPLIER)) if input and input.sprint and not input.analog_move_active and not input.roll_left and not input.roll_right else 1.0
 	var move_speed: float = float(_setting("max_speed", DEFAULT_MAX_SPEED)) * speed_mult
 
 	# Kinematic behavior (current)
@@ -208,7 +216,7 @@ func step_zero_g(dt: float, input: InputDataV2) -> void:
 		kinematic_v = kinematic_v.linear_interpolate(target_v, accel_t)
 
 	if brakes_engaged:
-		_body.velocity = kinematic_v * pow(float(_setting("idle_damping", DEFAULT_IDLE_DAMPING)), dt * 60.0 * 3.0)
+		_body.velocity *= pow(float(_setting("idle_damping", DEFAULT_IDLE_DAMPING)), dt * 60.0 * 3.0)
 	elif i_factor <= 0.001:
 		_body.velocity = kinematic_v
 	else:

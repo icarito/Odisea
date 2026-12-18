@@ -82,14 +82,30 @@ func _step_spin_real(dt: float, input: InputDataV2) -> void:
 		spin_real_physics = SpinRealPhysicsV2.new()
 		spin_real_physics.name = "SpinRealPhysics"
 		add_child(spin_real_physics)
-	if not _rl_skip_camera_updates:
-		_update_camera_orbit_state(dt, input)
+	spin_real_physics.advance_spin_frame(dt, input)
 	spin_real_physics._up = _up
 	_up = spin_real_physics.update_up(global_transform.origin)
-	spin_real_physics.step(self, dt, input)
+	var flight_view: bool = spin_real_physics.flight_controls_enabled and camera_rig != null
+	var view := Basis.IDENTITY
+	var camera_offset := Basis.IDENTITY
+	if flight_view:
+		var rig_basis: Basis = camera_rig.global_transform.basis
+		view = _cached_cam.global_transform.basis if is_instance_valid(_cached_cam) else rig_basis
+		camera_offset = rig_basis.inverse() * view
+		view = spin_real_physics.update_flight_view(self, view, dt, input)
+		if not _rl_skip_camera_updates:
+			_apply_orbit_zoom_delta(input.zoom_delta)
+			if input.fov_override > 0.0:
+				base_fov = input.fov_override
+	elif not _rl_skip_camera_updates:
+		_update_camera_orbit_state(dt, input)
+	spin_real_physics.step(self, dt, input, view)
 	_up = spin_real_physics._up
+	if flight_view:
+		camera_rig.global_transform.basis = (view * camera_offset.inverse()).orthonormalized()
 	if not _rl_skip_camera_updates:
-		_update_camera_view(dt)
+		var extension: float = spin_real_physics.airborne_camera_extension if not spin_real_physics._was_grounded else 0.0
+		_update_camera_view(dt, extension)
 	# SPIN_REAL ignora airlock_tracking_suspended: la camara no queda bloqueada por ese meta.
 	if _cached_spring_arm != null:
 		_cached_spring_arm.collision_mask = base_collision_mask
@@ -574,6 +590,14 @@ var _created_jump_logic := false
 var _created_movement_logic := false
 
 # --- SNAPSHOT SERIALIZATION ---
+static func _basis_snapshot(basis: Basis) -> Array:
+	return [basis.x.x, basis.x.y, basis.x.z, basis.y.x, basis.y.y, basis.y.z,
+		basis.z.x, basis.z.y, basis.z.z]
+
+static func _basis_from_snapshot(axes: Array) -> Basis:
+	return Basis(Vector3(axes[0], axes[1], axes[2]), Vector3(axes[3], axes[4], axes[5]),
+		Vector3(axes[6], axes[7], axes[8]))
+
 func get_full_snapshot() -> Dictionary:
 	var snapshot = {
 		"position": [ self.global_transform.origin.x, self.global_transform.origin.y, self.global_transform.origin.z],
@@ -603,6 +627,15 @@ func get_full_snapshot() -> Dictionary:
 	snapshot["landed_impact_vy"] = _landed_impact_vy
 	snapshot["landed_roll_grace"] = _landed_roll_grace_timer
 	snapshot["roll_crouch_buffer"] = _roll_crouch_buffer_timer
+	if spin_real_override and spin_real_physics != null and spin_real_physics.flight_controls_enabled:
+		snapshot["spin_flight"] = spin_real_physics.get_flight_snapshot()
+		snapshot["spin_body_basis"] = _basis_snapshot(global_transform.basis)
+		snapshot["spin_view_basis"] = _basis_snapshot(camera_rig.transform.basis)
+		snapshot["spin_jump_held"] = _jump_was_pressed
+	var zero_gravity = cm.zero_gravity_controller if cm and cm.current_mode == cm.Mode.ZERO_GRAVITY else null
+	if zero_gravity != null:
+		snapshot["zero_g_view_basis"] = _basis_snapshot(zero_gravity._get_movement_basis())
+		snapshot["zero_g_roll"] = zero_gravity.roll_angle
 	return snapshot
 
 func restore_snapshot(data: Dictionary) -> void:
@@ -659,6 +692,23 @@ func restore_snapshot(data: Dictionary) -> void:
 	if spin_real_physics != null and is_spin_real_active():
 		spin_real_physics._up = _up
 		_up = spin_real_physics.update_up(global_transform.origin)
+
+	if data.has("spin_flight") and spin_real_physics != null:
+		spin_real_physics.restore_flight_snapshot(data["spin_flight"])
+		_up = spin_real_physics._up
+		_jump_was_pressed = bool(data["spin_jump_held"])
+		global_transform.basis = _basis_from_snapshot(data["spin_body_basis"])
+		if camera_rig:
+			camera_rig.transform.basis = _basis_from_snapshot(data["spin_view_basis"])
+			camera_rig.force_update_transform()
+	if data.has("zero_g_view_basis"):
+		var manager = get_node_or_null("ControllerManager")
+		if manager != null and manager.zero_gravity_controller != null:
+			manager.zero_gravity_controller.restore_snapshot({
+				"velocity": velocity, "yaw": yaw, "pitch": pitch,
+				"roll_angle": data["zero_g_roll"],
+				"last_rolled_basis": _basis_from_snapshot(data["zero_g_view_basis"])
+			})
 
 func full_reset() -> void:
 	end_ragdoll()
@@ -1599,9 +1649,9 @@ func _update_camera_orbit_state(dt: float, input: InputDataV2, allow_auto_align:
 	yaw_deg = rad2deg(yaw)
 	pitch_deg = rad2deg(pitch)
 
-func _update_camera_view(dt: float) -> void:
+func _update_camera_view(dt: float, arm_extension: float = 0.0) -> void:
 	if (not _rl_skip_camera_updates) and _cached_spring_arm:
-		var arm_target := base_spring_length_3d
+		var arm_target := base_spring_length_3d + arm_extension
 		if is_crouching:
 			arm_target *= clamp(crouch_camera_zoom_ratio, 0.3, 1.0)
 		current_spring_length = lerp(current_spring_length, arm_target, 4.0 * dt)
@@ -1631,7 +1681,7 @@ func _update_camera_rig_vertical(dt: float) -> void:
 
 	var target_global_y := global_transform.origin.y + base_rig_y - _crouch_camera_drop()
 	var ots_follow_weight := _update_ots_camera_follow_weight(dt)
-	var grounded := is_on_floor() or _just_stepped or _step_grounded_timer > 0.0
+	var grounded := _floor_contact() or _just_stepped or _step_grounded_timer > 0.0
 	var step_transition := _just_stepped or _step_grounded_timer > 0.0
 	var rising := not grounded and velocity.y > 0.05
 	if grounded:
@@ -2667,6 +2717,8 @@ func _on_window_size_changed() -> void:
 		_ignore_next_mouse_motion = true
 
 func _input(event):
+	if input_provider != null:
+		input_provider.note_joy_event(event)
 	var session_recording = false
 	if not _sm_input_buscado:
 		_sm_input_buscado = true
@@ -3725,7 +3777,7 @@ func is_effectively_grounded() -> bool:
 	# hace falta para sostener "grounded" un frame al perder contacto (escalon o
 	# aterrizaje). Sin esto el raycast corre en cada tick de piso (0.26 ms/tick medido
 	# en el Anbernic) y su resultado queda tapado por el OR de abajo.
-	if is_on_floor():
+	if _floor_contact():
 		return true
 	# Stair stepping can lose floor contact for one frame; keep grounded briefly to avoid air-state flicker.
 	var jump_in_progress := false
@@ -3739,7 +3791,14 @@ func is_effectively_grounded() -> bool:
 		var to = from - _up * (step_height + stair_ground_probe_extra)
 		var hit = space_state.intersect_ray(from, to, [ self ], _get_step_support_collision_mask())
 		near_ground = not hit.empty()
-	return is_on_floor() or _just_stepped or _step_grounded_timer > 0.0 or recent_floor_contact or near_ground
+	return _floor_contact() or _just_stepped or _step_grounded_timer > 0.0 or recent_floor_contact or near_ground
+
+# Fuente unica de "apoyado". is_on_floor() solo se refresca con move_and_slide, asi que en la
+# rueda (vuelo con move_and_collide) queda rancio en true y animaba caminata flotando.
+func _floor_contact() -> bool:
+	if spin_real_physics != null and spin_real_physics.owns_contact():
+		return spin_real_physics.in_contact()
+	return is_on_floor()
 
 func _get_step_support_collision_mask() -> int:
 	var support_mask := collision_mask & STEP_SUPPORT_COLLISION_MASK

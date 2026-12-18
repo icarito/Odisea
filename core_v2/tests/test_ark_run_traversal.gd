@@ -124,9 +124,9 @@ func test_rope_input_attaches_and_releases_preserving_momentum() -> void:
 	assert_bool(input.step(pilot, [Vector3(0.0, 0.0, -8.0)], aim, true, 1.0 / 60.0)["attached"]).is_true()
 	assert_bool(input.is_attached()).is_true()
 	assert_float(input.get_rope().get_rope_length()).is_equal_approx(8.0, 1e-6)
-	# Enganche: tirón hacia el anclaje (velocidad, sin teletransporte de la posición).
+	# Enganche: conserva la velocidad y la posición.
 	assert_vector3(pilot.global_transform.origin).is_equal_approx(Vector3.ZERO, Vector3(1e-5, 1e-5, 1e-5))
-	assert_float(pilot.velocity.dot(aim)).is_greater(0.0)
+	assert_vector3(pilot.velocity).is_equal(Vector3.ZERO)
 	assert_bool(input.step(pilot, [Vector3(0.0, 0.0, -8.0)], aim, true, 1.0 / 60.0)["attached"]).is_true()
 	assert_float(input.get_rope().get_rope_length()).is_equal_approx(8.0, 1e-6)
 	# Soltar (hold) conserva el momento: no se resetea la velocidad.

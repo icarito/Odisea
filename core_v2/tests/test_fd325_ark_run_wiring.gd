@@ -146,21 +146,37 @@ func test_rope_grapple_attaches_and_thruster_reels_through_live_loop() -> void:
 	var _hit: Dictionary = _sp.intersect_ray(origin, anchor, [slice.pilot], 0x7FFFFFFF, true, false)
 
 	# Tick de gameplay con la cuerda sostenida: queda enganchada sin llamar a step a mano.
+	var provider = _provider(slice)
 	Input.action_press("rope_grapple")
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(slice.rope_input.is_attached()).is_true()
 	assert_str(wiring.feedback.rope_state).is_equal("ATTACHED")
 
-	# Con la cuerda enganchada, `thruster_boost` retrae (la cuerda se acorta).
+	# FD-325 B: el reel viene del gatillo LT / rueda, vía InputDataV2.reel_dir (provider.
+	# add_rope_reel = notch de rueda/LT). `thruster_boost` ya NO recoge (es el propulsor B).
+	# El pilot está congelado en el test, así que se fuerza la lectura del frame (= step real).
 	var length_before: float = float(slice.rope_input.get_rope().get_rope_length())
-	Input.action_press("thruster_boost")
+	if provider != null:
+		provider.add_rope_reel(-1.0)
+		provider.get_input()
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(wiring.feedback.rope_reeling).is_true()
 	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_less(length_before)
 
+	# El propulsor (B/Shift/Q) NO recoge: con la cuerda enganchada, thruster_boost solo empuja.
+	var length_mid: float = float(slice.rope_input.get_rope().get_rope_length())
+	Input.action_press("thruster_boost")
+	if provider != null:
+		provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(wiring.feedback.rope_reeling).is_false()
+	assert_float(float(slice.rope_input.get_rope().get_rope_length())).is_equal_approx(length_mid, 0.01)
+
 	# Soltar el gatillo suelta la cuerda (hold) sin romper el tick.
 	Input.action_release("rope_grapple")
 	Input.action_release("thruster_boost")
+	if provider != null:
+		provider.get_input()
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(slice.rope_input.is_attached()).is_false()
 

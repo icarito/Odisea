@@ -98,8 +98,6 @@ func _build_loop() -> void:
 		anchors = collect_rope_anchors()
 		slice.rope_input.set_anchors(anchors)
 		AnchorVisualsScript.new().build(slice.get_node_or_null("TraversalRoot"), anchors)
-	if slice.thruster_input != null:
-		slice.thruster_input.keyboard_thruster_scancode = KEY_SHIFT
 	var route = slice.get_canonical_route()
 	if route != null:
 		autopilot = AutopilotScript.new()

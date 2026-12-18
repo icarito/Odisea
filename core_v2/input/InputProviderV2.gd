@@ -14,7 +14,10 @@ var mouse_delta_accum := Vector2()
 # grabado en el stream (y el replay lo reproduzca).
 var hud_widget_activate_slot := -1
 var zoom_delta_accum := 0.0
-# FD-326: recogida/alarga de cuerda por rueda (notches), grabada en InputDataV2.reel_dir.
+# FD-325 B: acumulador de reel de la cuerda. La rueda del mouse (y el LT analógico, vía
+# add_rope_reel) suman aquí; get_input() lo vuelca en InputDataV2.reel_dir en LIVE y lo limpia.
+# En REPLAY se reproduce del stream grabado. Vive en el provider (no en la escena) para que el
+# reel deje de ir por fuera del grabado y el replay/fantasma lo reproduzcan.
 var reel_delta_accum := 0.0
 # Latch del auto-sprint analogico (histeresis 0.85/0.7): evita el flicker de sprint
 # cuando la deflexion del stick virtual ronda el umbral.
@@ -27,9 +30,12 @@ var digital_camera_enabled := true
 
 var joy_look_sensitivity := 15.0
 var joy_move_sensitivity := 1.0
+# FlightWheel mantiene la traslación Y en los ejes SDL aun con vista invertida.
+var canonical_move_y := false
 var hardware_look_sensitivity := 1.0
 var touch_camera_sensitivity := 0.003
 const JOY_DEADZONE := 0.2
+const RIGHT_STICK_LOOK_GAIN := 0.5
 const DIGITAL_ZOOM_SENSITIVITY := 0.1
 
 # D-pad: aceleracion progresiva hasta un tope. La rampa avanza por tick consumido
@@ -117,17 +123,31 @@ func sprint_modifier_held() -> bool:
 # devolvemos -1 y los ejes leen 0.
 var _primary_joypad := -1
 
+func note_joy_event(event: InputEvent) -> void:
+	if (event is InputEventJoypadButton and event.pressed) \
+			or (event is InputEventJoypadMotion and abs(event.axis_value) > JOY_DEADZONE):
+		_primary_joypad = event.device
+
 func _primary_joy() -> int:
-	var pads := Input.get_connected_joypads()
-	if pads.empty():
-		_primary_joypad = -1
-	elif not pads.has(_primary_joypad):
-		_primary_joypad = pads[0]
-	return _primary_joypad
+	return _primary_joypad if Input.get_connected_joypads().has(_primary_joypad) else -1
 
 func _joy_axis(axis: int) -> float:
 	var d := _primary_joy()
 	return Input.get_joy_axis(d, axis) if d >= 0 else 0.0
+
+# SDL/Godot normaliza los gatillos en ejes propios. El botón digital es
+# respaldo; un driver que emite eje y botón juntos conserva la proporción.
+static func reel_trigger_strength(axis_value: float, digital_pressed: bool) -> float:
+	if axis_value > JOY_DEADZONE:
+		return clamp((axis_value - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
+	return 1.0 if digital_pressed and axis_value <= 0.0 else 0.0
+
+func _left_trigger_axis() -> float:
+	var device := _primary_joy()
+	if device < 0:
+		return 0.0
+	return reel_trigger_strength(Input.get_joy_axis(device, JOY_ANALOG_L2),
+		Input.is_joy_button_pressed(device, JOY_L2))
 
 func _init() -> void:
 	pass
@@ -299,6 +319,13 @@ func _q(v):
 static func look_delta_from_joy(joy_x: float, joy_y: float) -> Vector2:
 	return Vector2(joy_x, -joy_y)
 
+static func right_stick_response(stick: Vector2) -> Vector2:
+	var raw: float = stick.length()
+	if raw <= JOY_DEADZONE + 0.000001:
+		return Vector2.ZERO
+	var magnitude: float = clamp((raw - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
+	return stick.normalized() * magnitude * (0.35 + 0.65 * magnitude)
+
 func _apply_curve(v: Vector2, curve: Curve) -> Vector2:
 	if not curve:
 		return v
@@ -398,7 +425,7 @@ func _ensure_axis_profile_resolved() -> void:
 	handheld_axis_correction_enabled = has_x or has_y
 	handheld_axis_profile = "manual_invert_xy" if (has_x and has_y) else ("manual_invert_x" if has_x else ("manual_invert_y" if has_y else "none"))
 	_invert_joy_move_x = has_x
-	_invert_joy_move_y = has_y
+	_invert_joy_move_y = has_y and not canonical_move_y
 	_invert_joy_look_x = has_x
 	_invert_joy_look_y = has_y
 
@@ -539,6 +566,7 @@ func _read_live_input() -> InputDataV2:
 	if hardware_input_enabled:
 		_ensure_axis_profile_resolved()
 		var axis_inv := axis_inversion()
+		var move_inversion := Vector2(axis_inv.x, 1.0 if canonical_move_y else axis_inv.y)
 
 		var raw_move_vec = Vector2(
 			_action_strength("move_right") - _action_strength("move_left"),
@@ -548,10 +576,11 @@ func _read_live_input() -> InputDataV2:
 		# runtime no expone get_joy_axis. Se invierten igual, salvo el vector digital de
 		# teclado (0/1 exactos), para que la correccion cubra las dos fuentes.
 		if not _is_digital_move_vector(raw_move_vec):
-			raw_move_vec = Vector2(raw_move_vec.x * axis_inv.x, raw_move_vec.y * axis_inv.y)
+			raw_move_vec = raw_move_vec * move_inversion
 
 		d.jump = _action_pressed("jump")
 		d.sprint = _action_pressed("run")
+		d.thruster_boost = _action_pressed("thruster_boost")
 		d.crouch = _action_pressed("crouch")
 		d.interact = _action_just_pressed("interact")
 		d.interact_held = _action_pressed("interact")
@@ -595,8 +624,8 @@ func _read_live_input() -> InputDataV2:
 		hud_widget_activate_slot = -1
 
 		# --- JOYSTICK SPRINT (Physical) ---
-		var joy_move_x = _joy_axis(JOY_AXIS_0) * axis_inv.x
-		var joy_move_y = _joy_axis(JOY_AXIS_1) * axis_inv.y
+		var joy_move_x = _joy_axis(JOY_AXIS_0) * move_inversion.x
+		var joy_move_y = _joy_axis(JOY_AXIS_1) * move_inversion.y
 		var joy_move = Vector2(
 			joy_move_x,
 			joy_move_y
@@ -647,8 +676,8 @@ func _read_live_input() -> InputDataV2:
 		var joy_look_y = _joy_axis(JOY_AXIS_3)
 		var joy_look = look_delta_from_joy(joy_look_x, joy_look_y)
 		if joy_look.length() > JOY_DEADZONE:
-			joy_look = _apply_curve(joy_look, camera_response_curve)
-			mouse_d += joy_look * joy_look_sensitivity
+			joy_look = _apply_curve(right_stick_response(joy_look), camera_response_curve)
+			mouse_d += joy_look * joy_look_sensitivity * RIGHT_STICK_LOOK_GAIN
 
 		# --- D-PAD CAMERA (Digital) ---
 		# En juego el D-pad es camara (izq/der gira, arriba/abajo inclina; +Y es arriba, como el
@@ -691,8 +720,13 @@ func _read_live_input() -> InputDataV2:
 			
 		d.zoom_delta = zoom_delta_accum + digital_zoom + _touch_camera_zoom
 		_touch_camera_zoom = 0.0
-		# Reel de cuerda: entra al stream grabado (afecta longitud de cuerda => replay/ghost).
-		d.reel_dir = reel_delta_accum
+
+		# --- REEL DE CUERDA (FD-325 B) ---
+		# Reel unificado: la rueda (add_rope_reel) y el gatillo izquierdo LT (retrae,
+		# proporcional al gatillo) se combinan aquí y viajan en el stream. La escena de cuerda
+		# decide si aplica el reel (sólo con cuerda enganchada); sin cuerda se ignora.
+		# LT = recoger (−), rueda arriba = recoger (−), rueda abajo = alargar (+).
+		d.reel_dir = reel_delta_accum - _left_trigger_axis()
 
 	# Limpiamos los acumuladores real aquí SIEMPRE para evitar fugas si se re-activa
 	mouse_delta_accum = Vector2()
@@ -722,6 +756,7 @@ func _zero_gameplay_intents(d: InputDataV2) -> void:
 	d.analog_move_active = false
 	d.jump = false
 	d.sprint = false
+	d.thruster_boost = false
 	d.crouch = false
 	d.interact = false
 	d.interact_held = false
@@ -762,10 +797,8 @@ func add_touch_camera_zoom(delta: float) -> void:
 	if delta != 0.0:
 		last_input_device = INPUT_DEVICE_TOUCH
 
-# FD-326: acumula un notch de rueda para el reel de cuerda (-1 recoger, +1 alargar). Se
-# consume una vez por tick en get_input -> InputDataV2.reel_dir (queda grabado en el
-# replay). Lo llama la escena del Astillero desde su _input (evento de rueda con cuerda).
-# La rueda no marca `last_input_device` (no debe pasar al jugador a "touch" ni cambiar el
-# toggle de la cuerda): `_note_active_device` resuelve el dispositivo por el resto del input.
+# FD-325 B: entrada de reel acumulativo (rueda del mouse; también admite entradas externas).
+# Signo: <0 recoge, >0 alarga. Se combina con LT en get_input() y viaja en el stream
+# (InputDataV2.reel_dir), así el replay/fantasma reproducen el reel.
 func add_rope_reel(delta: float) -> void:
 	reel_delta_accum += delta

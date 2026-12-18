@@ -118,15 +118,16 @@ La pista del Astillero corre en **modo ZERO_G** y reutiliza `ZeroGravityControll
 (el camino de input del ZeroG original), **no** la lógica de suelo de `SPIN_REAL` (donde A/D
 giraba el yaw por *tank-yaw* + auto-align).
 
-### Tabla tecla→efecto (original y pista = iguales)
+### Controles de vuelo
 | Entrada | ZeroG original (`step_zero_g`) | Pista del Astillero |
 |---|---|---|
 | `W` / `S` (`move_vec.y`) | Avanzar / retroceder (rel. a cámara) | **igual** |
 | `A` / `D` (`move_vec.x`) | **Strafe** lateral rel. a cámara (NO gira) | **igual** |
-| Mouse | Yaw/pitch (mirar/orientar) | **igual** |
-| `J` / `K` (`roll_left/right`) | Roll (y J+K = freno) | **igual** |
-| `Espacio` (`jump`) | **Subir** (+up) | **igual** (no suelta cuerda) |
-| `Ctrl` (`crouch`) | **Bajar** (−up) | **igual** |
+| Ratón / stick derecho | Yaw/pitch (mirar/orientar) | **igual** |
+| `Q` / `E` o `J` / `K` / L3 y R3 | Roll (ambos frenan) | **igual** |
+| A | **Subir** (+up) | **igual** (no suelta cuerda) |
+| `Espacio` | Propulsión hacia la vista en vuelo | **igual** |
+| `C` / B | **Bajar** (−up) | **igual** |
 | `sprint` | ×2 velocidad (`sprint_multiplier`) | **igual** |
 
 ### Dinámica
@@ -136,15 +137,10 @@ giraba el yaw por *tank-yaw* + auto-align).
   para que el primer input ya vaya por ZERO_G (no SPIN_REAL).
 
 ### Cuerda
-- **Gancho**: hold `E` / clic derecho / RT (anclaje por crosshair); soltar suelta.
-- **Reel**: rueda arriba `rope_reel_in` (recoge, acorta + tira al anclaje, respeta
-  `rope_reel_speed`); rueda abajo `rope_reel_out` (alarga hasta `max_len`). En mando, el reel
-  va en el pase táctil (LB/RB son restart en #440).
-  - **Replay/ranking (implementado)**: el reel viaja en `InputDataV2.reel_dir` y el gancho
-    en `InputDataV2.rope_grapple`/`rope_grapple_pressed` (serializados en
-    `to_dict`/`from_dict`, alimentados por `InputProviderV2.get_input`), y se limpian en
-    `_zero_gameplay_intents`. Así un replay/fantasma/ranking reproduce la longitud de cuerda
-    sin divergir.
+- **Gancho**: hold `G` / clic derecho / RT (anclaje por crosshair); soltar suelta.
+- **Reel**: `LT` del mando (proporcional al gatillo) retrae; rueda arriba `rope_reel_in` (recoge,
+  acorta + tira al anclaje, respeta `rope_reel_speed`); rueda abajo `rope_reel_out` (alarga hasta
+  `max_len`). El reel va por `InputDataV2.reel_dir` (grabado en el replay/fantasma).
 - **Clic derecho = sólo gancho**: `interact` se anula en vuelo.
 - **Resaltado** del perno objetivo (anillo tenue) antes de enganchar.
-- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · J/K · Space/Ctrl · E); se ocultan al primer movimiento o ~6 s.
+- **Pista de controles**: glifos mínimos al entrar (WASD · Mouse · Q/E · Space · C · G); se ocultan al primer movimiento o ~6 s.

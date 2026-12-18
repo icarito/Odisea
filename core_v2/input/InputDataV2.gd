@@ -6,6 +6,7 @@ class_name InputDataV2
 var move_vec := Vector2() # rango -1..1
 var jump := false
 var sprint := false
+var thruster_boost := false
 var crouch := false
 var interact := false
 # Flanco (interact) vs sostenido (interact_held): el primero dispara una vez al pulsar,
@@ -21,7 +22,7 @@ var tool_fire_secondary := false
 var cargol_ability := false
 var mouse_delta := Vector2()
 var zoom_delta := 0.0
-# FD-326: recogida/alarga de cuerda por rueda (-N recoger, +N alargar). Grabado en
+# FD-326: recogida/alarga de cuerda por rueda/LT (-N recoger, +N alargar). Grabado en
 # InputDataV2 para que el replay/ghost reproduzca el reel (afecta longitud de cuerda).
 var reel_dir := 0.0
 # FD-326: enganche de cuerda (hold) y flanco, grabados para que el replay con cuerda no
@@ -65,6 +66,7 @@ func to_dict() -> Dictionary:
 		"fov_override": _canonical_float(fov_override),
 		"jump": jump,
 		"sprint": sprint,
+		"thruster_boost": thruster_boost,
 		"crouch": crouch,
 		"interact": interact,
 		"interact_held": interact_held,
@@ -103,7 +105,7 @@ func is_equal_to(other) -> bool:
 		return false
 	if jump != other.jump:
 		return false
-	if sprint != other.sprint:
+	if sprint != other.sprint or thruster_boost != other.thruster_boost:
 		return false
 	if crouch != other.crouch:
 		return false
@@ -159,6 +161,7 @@ func from_dict(d: Dictionary) -> void:
 		jump = d["jump"]
 	if d.has("sprint"):
 		sprint = d["sprint"]
+	thruster_boost = bool(d.get("thruster_boost", false))
 	if d.has("crouch"):
 		crouch = d["crouch"]
 	if d.has("interact"):

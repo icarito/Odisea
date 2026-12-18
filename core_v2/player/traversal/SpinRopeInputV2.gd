@@ -1,25 +1,23 @@
 extends Spatial
 class_name SpinRopeInputV2
 
-# FD-324 F2 / FD-325 — input de cuerda: RT del mando + tecla E (`rope_grapple`).
+# FD-324 F2 / FD-325 — input de cuerda: RT del mando + tecla G (`rope_grapple`).
 # Invoca SpinRopeSwingV2 (anclaje asistido por mirada). Hold en mando/teclado; touch en
 # `touch_toggle_mode` (flanco engancha/suelta). SOLO escribe velocidad (move_and_slide
 # integra con colisiones); al soltar/saltar se conserva el momento (+vault si salto).
 
 const RopeScript = preload("res://core_v2/player/traversal/SpinRopeSwingV2.gd")
-const ROPE_KEY := KEY_E
+const ROPE_KEY := KEY_G
 const EPSILON := 1e-6
-# Tirón y suavizado de reenganche: impulso hacia el anclaje + empujón vertical si estaba
-# en suelo, para despegar sin teletransporte. El vault del salto añade impulso hacia up.
-const ATTACH_PULL_SPEED := 8.0
-const ATTACH_LIFT_SPEED := 5.5
+const REEL_SPEED_SCALE := 1.0 / 6.0
+const REEL_ACCEL_SCALE := 0.15
 const VAULT_SPEED := 4.0
 const SWING_PULL_ACCEL := 12.0
 
 export(bool) var enabled := true
 # FD-325 T2: el touch no puede "mantener" un gatillo con el dedo quieto sobre un boton
 # mientras salta: ahi la cuerda es un toggle (tap engancha, tap o salto suelta). El
-# mando (RT) y el teclado (E) siguen en modo hold.
+# mando (RT) y el teclado (G) siguen en modo hold.
 export(bool) var touch_toggle_mode := false
 export(float) var rt_threshold := 0.25
 export(float) var max_range := 180.0
@@ -33,7 +31,6 @@ var _pilot: Node = null
 var _anchors: Array = []
 var _rope = null
 var _aim_override := Vector3.ZERO
-var _lifted := false
 var _prev_trigger_pressed := false
 
 func _ready() -> void:
@@ -86,7 +83,6 @@ func step(
 	# (+sim_up) para impulsarse. Vale para cualquier dispositivo (no sólo touch).
 	if jump_pressed and rope.is_attached():
 		rope.detach()
-		_lifted = false
 		_apply_vault(pilot)
 		result["released"] = true
 		return result
@@ -110,10 +106,10 @@ func step(
 			result["length"] = rope.attach(best["anchor_position"], position)
 			result["attached"] = true
 			result["anchor"] = best["anchor_position"]
-			_apply_attach_tug(pilot, best["anchor_position"], position)
+			if not reel_pressed and abs(reel_dir) <= EPSILON:
+				return result
 	elif not intent and rope.is_attached():
 		rope.detach()
-		_lifted = false
 		result["released"] = true
 	if rope.is_attached():
 		result["attached"] = true
@@ -122,20 +118,28 @@ func step(
 		# SOLO velocidad: `move_and_slide` integra y respeta colisiones (nunca se
 		# reubica `global_transform.origin`, que atravesaba domos y pisos).
 		if reel_pressed or abs(reel_dir) > EPSILON:
+			# FD-325 B: proporcional al gatillo. `reel_pressed` (rueda/botón) recoge a tope;
+			# `reel_dir` analógico (LT 0..1) escala la velocidad por |reel_dir| acotado a 1.
+			var reel_scale: float = 1.0 if reel_pressed else clamp(abs(reel_dir), 0.0, 1.0)
 			if reel_dir > 0.0:
 				# Alargar: sólo sube la longitud (respeta reel_speed del traje), sin cambiar
 				# la velocidad. Acotado a max_len.
 				var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
-				var extended: float = rope.get_rope_length() + speed * dt
+				var extended: float = rope.get_rope_length() + speed * reel_scale * dt
 				rope.set_rope_length(min(extended, float(rope.max_len)))
+				_write_velocity(pilot, RopeScript.swing_velocity(position, _velocity_of(pilot),
+					rope.get_anchor(), rope.get_rope_length())["velocity"])
 				result["reeling"] = true
 				result["length"] = rope.get_rope_length()
 			else:
 				# Recoger: reel_velocity acorta y tira hacia el anclaje (sólo velocidad).
 				var reeling: Dictionary = _reel_velocity(position, _velocity_of(pilot),
-					rope.get_anchor(), rope.get_rope_length(), dt)
+					rope.get_anchor(), rope.get_rope_length(), dt, reel_scale)
 				rope.set_rope_length(float(reeling["length"]))
-				_write_velocity(pilot, reeling["velocity"])
+				# Cuerda tensa: sin componente saliente aunque se este recogiendo (la
+				# centrifuga/Coriolis del marco rotante la estiraba al recoger).
+				_write_velocity(pilot, RopeScript.swing_velocity(position, reeling["velocity"],
+					rope.get_anchor(), rope.get_rope_length())["velocity"])
 				result["reeling"] = true
 				result["taut"] = bool(reeling["taut"])
 				result["length"] = rope.get_rope_length()
@@ -145,23 +149,7 @@ func step(
 				SWING_PULL_ACCEL, dt)
 			_write_velocity(pilot, swung["velocity"])
 			result["taut"] = bool(swung["taut"])
-			_lifted = false
 	return result
-
-# Tirón de enganche: 8 m/s al anclaje; si estaba en suelo, despega +5.5 m/s en sim_up.
-func _apply_attach_tug(pilot, anchor_pos: Vector3, position: Vector3) -> void:
-	if not ("velocity" in pilot):
-		return
-	var toward: Vector3 = anchor_pos - position
-	if toward.length_squared() > EPSILON:
-		pilot.velocity += toward.normalized() * ATTACH_PULL_SPEED
-	var physics = pilot.get_spin_physics() if pilot.has_method("get_spin_physics") else null
-	var grounded: bool = bool(physics._was_grounded) if physics != null else false
-	if grounded or (pilot.has_method("is_on_floor") and pilot.is_on_floor()):
-		if pilot.has_method("get_sim_up"):
-			pilot.velocity += pilot.get_sim_up().normalized() * ATTACH_LIFT_SPEED
-		if physics != null:
-			physics._was_grounded = false
 
 # Vault del salto con cuerda: impulso hacia sim_up (el momento previo se conserva).
 func _apply_vault(pilot) -> void:
@@ -189,7 +177,7 @@ func read_hardware_trigger() -> float:
 
 func is_trigger_pressed() -> bool:
 	# FD-325: la acción oficial primero (misma que sintetiza el botón táctil CUERDA vía
-	# Input.action_press). Después el fallback crudo: RT analógica/digital, E o clic derecho
+	# Input.action_press). Después el fallback crudo: RT analógica/digital, G o clic derecho
 	# con puntero capturado (tercera persona).
 	if InputMap.has_action("rope_grapple") and Input.is_action_pressed("rope_grapple"):
 		return true
@@ -212,13 +200,14 @@ func _ensure_rope():
 	return _rope
 
 # Reel con perillas de traje: si `reel_speed`/`reel_accel` > 0 se usan; si no, el default
-# de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0).
-func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float) -> Dictionary:
-	if reel_speed > 0.0 or reel_accel > 0.0:
-		var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
-		var accel: float = reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL
-		return RopeScript.reel_velocity(pos, vel, anchor, length, dt, speed, accel)
-	return RopeScript.reel_velocity(pos, vel, anchor, length, dt)
+# de SpinRopeSwingV2 (comportamiento histórico de Ark Run / F0). `scale` (0..1) hace el reel
+# proporcional al gatillo analógico (LT): multiplica velocidad y aceleración de recogida.
+func _reel_velocity(pos: Vector3, vel: Vector3, anchor: Vector3, length: float, dt: float, scale: float = 1.0) -> Dictionary:
+	var strength: float = clamp(scale, 0.0, 1.0)
+	var speed: float = reel_speed if reel_speed > 0.0 else RopeScript.REEL_SPEED
+	var accel: float = reel_accel if reel_accel > 0.0 else RopeScript.REEL_ACCEL
+	return RopeScript.reel_velocity(pos, vel, anchor, length, dt,
+		speed * REEL_SPEED_SCALE * strength, accel * REEL_ACCEL_SCALE * strength)
 
 func _resolve_aim() -> Vector3:
 	if _aim_override.length_squared() > EPSILON:
