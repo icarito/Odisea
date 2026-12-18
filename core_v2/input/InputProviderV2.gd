@@ -111,6 +111,9 @@ var _restart_edge_total := false
 # InputDataV2 ni al replay, así que la decisión de reiniciar jamás depende de él en un replay.
 var _restart_prev_ring := false
 var _restart_prev_total := false
+# FD-325: L1 libre-en-vuelo convertido a boost este tick; suprime el flanco de reinicio en el
+# mismo tick (`_poll_restart_island` corre al final de `_read_live_input`).
+var _l1_boost_consumed := false
 # F1: modificador de sprint (Shift, la L3 del pad) leído como estado y NO como acción: `run`
 # conserva su electrónica histórica (Sprint dedicado), mientras el mapa oficial pone el sprint en la
 # deflexión del stick (InputProviderV2 ya hace eso). Se expone para validar el contrato.
@@ -155,6 +158,78 @@ func _left_trigger_axis() -> float:
 		value = max(value, reel_trigger_strength(Input.get_joy_axis(d, JOY_ANALOG_L2),
 			Input.is_joy_button_pressed(d, JOY_L2)))
 	return value
+
+# FD-325: L1 (btn 4) = propulsor EN VUELO LIBRE de FlightWheel (SPIN_REAL con controles de
+# vuelo y sin contacto) y en zero-G. El InputMap no se duplica: L1 sigue mapeado a `slot_1` y
+# `restart_last_ring` y el contexto se resuelve aquí. En la carrera del Astillero
+# (`restart_last_ring`) y en el Ark Run (`slot_1`) L1 conserva su acción actual; ganan ellos
+# por contexto. Teclado sin cambios (Espacio = boost). Sólo la tecla cruda del gamepad (no un
+# `Input.action_press(...)` de touch/tests) se convierte.
+func _resolve_flight_l1_button(d: InputDataV2) -> void:
+	if d.thruster_boost or not _gamepad_l1_pressed():
+		return
+	var boosted: bool = _action_pressed("slot_1") or _action_pressed("restart_last_ring")
+	if not boosted:
+		return
+	if not _in_flight_context() or _race_context_active():
+		return
+	# Fuera de vuelo libre la carrera/Ark Run ya decidieron: no se toca el slot ni el reinicio.
+	# En vuelo L1 sólo propulsa: no publica slot_1 ni deja el flanco de reinicio.
+	d.thruster_boost = true
+	d.hud_slot = 0
+	_l1_boost_consumed = true
+
+func _gamepad_l1_pressed() -> bool:
+	for device in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(device, JOY_L):
+			return true
+	return false
+
+# Vuelo libre = zero-G (cualquier tick) o SPIN_REAL con controles de vuelo y sin contacto
+# con la rueda. En suelo el jugador resuelve `_floor_contact()` (is_on_floor() fuera de la rueda).
+func _in_flight_context() -> bool:
+	var loop = Engine.get_main_loop()
+	if loop == null or not (loop is SceneTree):
+		return false
+	for p in (loop as SceneTree).get_nodes_in_group("player"):
+		if not is_instance_valid(p):
+			continue
+		if _player_in_flight(p):
+			return true
+	return false
+
+func _player_in_flight(p) -> bool:
+	var cm = p.get("_cm_cache")
+	if cm == null or not is_instance_valid(cm):
+		cm = p.get_node_or_null("ControllerManager")
+	if cm != null and int(cm.get("current_mode")) == int(cm.Mode.ZERO_GRAVITY):
+		return true
+	if p.has_method("is_spin_real_active") and bool(p.call("is_spin_real_active")):
+		var physics = p.get("spin_real_physics")
+		if physics != null and is_instance_valid(physics) \
+				and bool(physics.get("flight_controls_enabled")) \
+				and p.has_method("_floor_contact"):
+			return not bool(p.call("_floor_contact"))
+	return false
+
+# La escena de carrera (ShipyardRace) y el Ark Run tienen su propio dueño de L1
+# (`restart_last_ring` / `slot_1`). Se detectan subiendo desde el pilot: la pista del Astillero
+# está en el grupo `no_suitos_hud`; el Ark Run monta `RaceHudRoot` / `ArkRunWiring`.
+func _race_context_active() -> bool:
+	var loop = Engine.get_main_loop()
+	if loop == null or not (loop is SceneTree):
+		return false
+	for p in (loop as SceneTree).get_nodes_in_group("player"):
+		if not is_instance_valid(p):
+			continue
+		var node: Node = p
+		while node != null:
+			if node.is_in_group("no_suitos_hud") \
+					or node.get_node_or_null("ArkRunWiring") != null \
+					or node.get_node_or_null("RaceHudRoot") != null:
+				return true
+			node = node.get_parent()
+	return false
 
 func _init() -> void:
 	pass
@@ -214,7 +289,8 @@ func touch_control_is_held() -> bool:
 # Se mantiene pendiente hasta que alguien lo consume, así una lectura de más (HUD con pause-mode
 # process, UI y loop compartiendo proveedor) no pierde ni re-dispara el teletransporte.
 func _poll_restart_island() -> void:
-	var ring_held: bool = _action_pressed("restart_last_ring")
+	var ring_held: bool = _action_pressed("restart_last_ring") and not _l1_boost_consumed
+	_l1_boost_consumed = false
 	var total_held: bool = _action_pressed("restart_total")
 	if ring_held and not _restart_prev_ring:
 		_restart_edge_last_ring = true
@@ -629,6 +705,7 @@ func _read_live_input() -> InputDataV2:
 			d.hud_nav = 1
 		d.hud_widget_activate_slot = hud_widget_activate_slot
 		hud_widget_activate_slot = -1
+		_resolve_flight_l1_button(d)
 
 		# --- JOYSTICK SPRINT (Physical) ---
 		var joy_move_x = _joy_axis(JOY_AXIS_0) * move_inversion.x
