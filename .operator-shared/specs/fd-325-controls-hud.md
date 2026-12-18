@@ -9,7 +9,7 @@ cambia aquí primero y luego en el código. Diseño, decisiones y grafo completo
 | Acción | Semántica | Eventos | Leída por |
 |--------|-----------|---------|-----------|
 | `rope_grapple` | Cuerda (enganchar / mantener) | `KEY_G`, click derecho, `JOY_R2` (botón 7), `JOY_ANALOG_R2` (eje 7) | `SpinRopeInputV2` / `ArkRunControlsFeedback` |
-| `thruster_boost` | Propulsor (Δv) | `KEY_SPACE`, control táctil (+ **B** en mando en vuelo libre, resuelto por contexto) | `ArkRunThrusterInput` |
+| `thruster_boost` | Propulsor (Δv) | `KEY_SPACE`, control táctil | `ArkRunThrusterInput` |
 | `nav_assist` | Autonavegador (mantener) | `TAB` (+ `SLOT R1` en el Ark-Run) | `InputProviderV2` / overlay |
 | `hud_mode` | Abrir Modo HUD (radial 4 slots) | `X` / `Y` gamepad / click derecho | `SuitOS._input` |
 | `slot_1..slot_4` | Slots del HUD (solo gameplay: L1/R1; en HUD: los 4) | teclas `1..4` + hombros | `InputProviderV2` |
@@ -28,20 +28,13 @@ El gancho sostenido viaja en `InputDataV2.rope_grapple`.
 | Vista | Stick derecho | Ratón |
 | Roll / freno | **L3/R3** / ambos | `Q/E` o `J/K` / ambos |
 | Subir en vuelo / saltar en suelo | **A** (btn 0) | `Espacio` |
-| Bajar (en vuelo) / agacharse (en suelo) | **B** (btn 1), sólo con contacto/suelo | `C` |
-| Propulsor en vuelo | **B** (btn 1) en vuelo libre / Control táctil | `Espacio` |
+| Bajar en vuelo | **B** (btn 1) | `C` |
+| Propulsor en vuelo | Control táctil | `Espacio` |
 | Correr en suelo | Deflexión del stick izquierdo | `Shift` |
 | Reiniciar último aro | **L1** (btn 4) | `Backspace` |
 | Reiniciar corrida | **R1** (btn 5) | `F5` |
 
 La subida y la bajada suspenden el turbo durante ese tick.
-
-**B = propulsor en vuelo libre** (decisión del usuario): en vuelo libre (zero-G, o
-SPIN_REAL/FlightWheel sin contacto con la rueda) **B** (btn 1) activa `thruster_boost`
-y no agacha; en el suelo o con contacto, **B** sigue siendo `crouch`/bajar. Se resuelve
-por contexto en `InputProviderV2._resolve_flight_b_button()` leyendo el estado del
-jugador; el InputMap no duplica B en `thruster_boost` (B sigue mapeado solo a
-`crouch`). Teclado sin cambios: `Espacio` = boost, `C` = bajar, `Shift` = correr.
 
 Reinicio de la corrida: `Backspace` / `F5` (ya vive en `ArkRunLiveLoop.gd`; no se
 duplica como acción).
