@@ -66,12 +66,17 @@ func test_lt_axis_reaches_frame_proportionally_with_digital_fallback() -> void:
 	button.device = 3
 	button.button_index = JOY_L2
 	button.pressed = true
+	# LT se lee con deadzone reescalado (654a3cd4): 0.3 -> 0.125, 0.8 -> 0.75.
 	for value in [0.3, 0.8]:
 		axis.axis_value = value
 		_send(axis)
-		assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-value, 1e-6)
+		var expected: float = ProviderScript.reel_trigger_strength(value, false)
+		assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-expected, 1e-6)
+	# El botón digital no pisa un eje analógico activo.
 	_send(button)
-	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-0.8, 1e-6)
+	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(
+		-ProviderScript.reel_trigger_strength(0.8, true), 1e-6)
+	# Eje en 0 + botón digital = tope (1.0).
 	axis.axis_value = 0.0
 	_send(axis)
 	assert_float(float(provider.get_input().reel_dir)).is_equal_approx(-1.0, 1e-6)

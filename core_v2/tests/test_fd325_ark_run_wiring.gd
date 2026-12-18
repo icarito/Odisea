@@ -195,12 +195,13 @@ func _place_anchor_in_aim(slice, wiring) -> void:
 	slice.rope_input.set_anchors(wiring.anchors)
 	wiring.feedback.loop = null # fuerza fallback al forward del pilot en aim_dir()
 
-func test_suit_os_indicator_uses_b_and_ignores_lt() -> void:
+func test_suit_os_indicator_uses_space_and_ignores_lt() -> void:
 	var slice = _instantiate_slice()
 	var wiring = slice.get_node("ArkRunWiring")
 	var host = slice.get_node("RaceHudRoot/ArkRunSuitOSHost")
 	slice.explosion.launched = true
 	slice.pilot.get_spin_physics()._was_grounded = false
+	var provider = slice.pilot.input_provider
 	Input.joy_connection_changed(3, true, "FD-325 test pad", "")
 	var lt := InputEventJoypadMotion.new()
 	lt.device = 3
@@ -211,18 +212,34 @@ func test_suit_os_indicator_uses_b_and_ignores_lt() -> void:
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(host._thrusting(slice)).is_false()
 
+	# Tabla final (§1.1): en mando, B baja y no hay propulsor; el propulsor es Space/táctil.
 	var b := InputEventJoypadButton.new()
 	b.device = 3
 	b.button_index = JOY_XBOX_B
 	b.pressed = true
 	Input.parse_input_event(b)
 	Input.flush_buffered_events()
+	provider.get_input()
 	wiring.loop.advance_play_loop(DT)
-	assert_bool(host._thrusting(slice)).is_true()
+	assert_bool(host._thrusting(slice)).is_false()
 	b.pressed = false
 	Input.parse_input_event(b)
 	Input.flush_buffered_events()
 	Input.joy_connection_changed(3, false, "", "")
+	wiring.loop.advance_play_loop(DT)
+
+	var key := InputEventKey.new()
+	key.physical_scancode = KEY_SPACE
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	provider.get_input()
+	wiring.loop.advance_play_loop(DT)
+	assert_bool(host._thrusting(slice)).is_true()
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	provider.get_input()
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(host._thrusting(slice)).is_false()
 
