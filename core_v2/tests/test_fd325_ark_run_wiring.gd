@@ -195,7 +195,7 @@ func _place_anchor_in_aim(slice, wiring) -> void:
 	slice.rope_input.set_anchors(wiring.anchors)
 	wiring.feedback.loop = null # fuerza fallback al forward del pilot en aim_dir()
 
-func test_suit_os_indicator_uses_space_and_ignores_lt() -> void:
+func test_suit_os_indicator_uses_b_in_flight_and_ignores_lt() -> void:
 	var slice = _instantiate_slice()
 	var wiring = slice.get_node("ArkRunWiring")
 	var host = slice.get_node("RaceHudRoot/ArkRunSuitOSHost")
@@ -212,7 +212,7 @@ func test_suit_os_indicator_uses_space_and_ignores_lt() -> void:
 	wiring.loop.advance_play_loop(DT)
 	assert_bool(host._thrusting(slice)).is_false()
 
-	# Tabla final (§1.1): en mando, B baja y no hay propulsor; el propulsor es Space/táctil.
+	# Tabla final (§1.1): en vuelo libre B (btn 1) = propulsor; LT sigue sin propulsar.
 	var b := InputEventJoypadButton.new()
 	b.device = 3
 	b.button_index = JOY_XBOX_B
@@ -221,11 +221,12 @@ func test_suit_os_indicator_uses_space_and_ignores_lt() -> void:
 	Input.flush_buffered_events()
 	provider.get_input()
 	wiring.loop.advance_play_loop(DT)
-	assert_bool(host._thrusting(slice)).is_false()
+	assert_bool(host._thrusting(slice)).is_true()
 	b.pressed = false
 	Input.parse_input_event(b)
 	Input.flush_buffered_events()
 	Input.joy_connection_changed(3, false, "", "")
+	provider.get_input()
 	wiring.loop.advance_play_loop(DT)
 
 	var key := InputEventKey.new()

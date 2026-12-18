@@ -5,7 +5,9 @@ extends GdUnitTestSuite
 #  - `rope_grapple` es RT (botón 7 + eje 7) + E + clic derecho; el gancho va grabado en
 #    InputDataV2.rope_grapple.
 #  - El reel (rueda y LT) va grabado en InputDataV2.reel_dir y el replay lo reproduce.
-#  - B baja, Shift impulsa y LT recoge cuerda.
+#  - B en el suelo agacha (crouch, no está en thruster_boost en el InputMap); en vuelo
+#    libre el InputProvider lo resuelve como propulsor (test_fd325_b_boost_in_flight).
+#    Shift corre en suelo y LT recoge cuerda.
 #  - El reel analógico es proporcional al gatillo (|reel_dir| escala la velocidad).
 
 const InputData = preload("res://core_v2/input/InputDataV2.gd")
@@ -26,6 +28,7 @@ func test_rope_grapple_is_rt_and_thruster_avoids_b_and_lt() -> void:
 	var b_btn := InputEventJoypadButton.new()
 	b_btn.button_index = 1
 	assert_bool(_has_event("crouch", b_btn)).is_true()
+	# B != boost en el mapa: en el suelo es crouch; el boost con B en vuelo es por contexto.
 	assert_bool(_has_event("thruster_boost", b_btn)).is_false()
 	var lt_axis := InputEventJoypadMotion.new()
 	lt_axis.axis = JOY_ANALOG_L2; lt_axis.axis_value = 1.0
